@@ -1,0 +1,23 @@
+# Local development: only PostgreSQL runs in Docker; the API and frontend run on the host.
+#   docker compose -f docker-compose.dev.yml up -d
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: contracts
+      POSTGRES_PASSWORD: contracts
+      POSTGRES_DB: contracts
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dev_db_data:/var/lib/postgresql/data
+      # Creates the separate database used by the test suite.
+      - ./backend/scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U contracts -d contracts"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  dev_db_data:

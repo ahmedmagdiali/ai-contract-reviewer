@@ -1,0 +1,31 @@
+# SITE_ADDRESS is your domain (e.g. contracts.example.com) for automatic HTTPS,
+# or ":80" to serve plain HTTP (local testing only).
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# Slightly above MAX_UPLOAD_SIZE_MB to allow for multipart framing; the API enforces the exact limit.
+	request_body {
+		max_size {$MAX_REQUEST_BODY:25MB}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
