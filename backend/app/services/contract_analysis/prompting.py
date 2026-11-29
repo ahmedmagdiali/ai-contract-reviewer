@@ -25,11 +25,10 @@ def system_prompt(module_instructions: str, output_language: str) -> str:
 _ARABIC = re.compile(r"[\u0600-\u06ff]")
 
 RTL_PDF_NOTE = (
-    "The text was extracted from a PDF and contains right-to-left (Arabic) script. PDF extraction "
-    "can misplace numbers, percentages and punctuation at the edges of Arabic lines and can reverse "
-    "some letter pairs (e.g. \"خالل\" for \"خلال\", \"لاير\" for \"ريال\"). Read for meaning: do not report "
-    "such extraction artefacts as ambiguities or defects in the contract. Still quote the text exactly "
-    "as it appears."
+    "The text was extracted from a PDF and contains right-to-left (Arabic) script. Line order is "
+    "reconstructed from glyph positions; a few letters inside ligatures may still be missing or "
+    "out of place. Read for meaning: do not report such extraction artefacts as ambiguities or "
+    "defects in the contract. Still quote the text exactly as it appears."
 )
 
 

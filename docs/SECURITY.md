@@ -53,10 +53,10 @@ every endpoint.
 
 ## Known risks (open)
 
-1. **Arabic PDF extraction (High).** Numbers and punctuation at the edges of right-to-left lines
-   can be misplaced, and some letter pairs reversed. This has produced a false AI finding. A
-   prompt mitigation exists; the real fix (bidirectional line reconstruction or Arabic OCR) is
-   pending. Arabic DOCX files are not affected.
+1. **Arabic PDF extraction (Low, residual).** Right-to-left lines are rebuilt from glyph positions
+   (`rtl.py`; 63/63 test lines with correct numbers across 3 producers). A few font-specific
+   ligatures can still drop or swap a letter, scanned PDFs need OCR, and Word/LibreOffice PDFs
+   are untested.
 2. **Per-IP limits are per process.** They're correct for the default single API process. Move
    them to the database before scaling out. Per-address code limits already live in the database.
 3. **The mailbox is the only sign-in factor.** Whoever controls a user's email can sign in.

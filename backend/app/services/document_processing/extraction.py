@@ -16,6 +16,7 @@ import pymupdf
 from docx.document import Document as DocxDocument
 
 from app.models.contract import DocumentFormat
+from app.services.document_processing import rtl
 
 # Below this many non-whitespace characters a document is treated as having no text layer.
 MIN_MEANINGFUL_CHARACTERS = 20
@@ -25,6 +26,8 @@ _TRAILING_SPACES = re.compile(r"[ \t]+\n")
 _EXCESS_BLANK_LINES = re.compile(r"\n{3,}")
 # Arabic Presentation Forms-A/B: shaped glyph codepoints some PDFs emit instead of letters.
 _ARABIC_PRESENTATION_FORMS = re.compile(r"[\ufb50-\ufdff\ufe70-\ufeff]+")
+# A combining mark (harakat) can't start a word; if it does, it was ordered before its letter.
+_MARK_BEFORE_LETTER = re.compile(r"(^|[\s(\[«\"'])([\u064b-\u065f\u0670]+)([\u0621-\u064a\u0671-\u06d3])", re.M)
 
 
 class ExtractionError(Exception):
@@ -62,6 +65,7 @@ def normalize_text(text: str) -> str:
     # Map shaped Arabic glyphs back to ordinary letters (only those ranges: NFKC on everything
     # would also rewrite e.g. "m²" or "½").
     text = _ARABIC_PRESENTATION_FORMS.sub(lambda match: unicodedata.normalize("NFKC", match.group(0)), text)
+    text = _MARK_BEFORE_LETTER.sub(lambda match: match.group(1) + match.group(3) + match.group(2), text)
     text = _TRAILING_SPACES.sub("\n", text)
     return _EXCESS_BLANK_LINES.sub("\n\n", text).strip()
 
@@ -85,14 +89,22 @@ class PdfTextExtractor:
                 raise ExtractionError(f"The PDF has more than {self.max_pages} pages.")
             try:
                 pages = [
-                    # Content-stream order (sort=False): sorting by coordinates interleaves the lines
-                    # of multi-column layouts and reverses the word order of Arabic (RTL) lines.
-                    ExtractedPage(page_number=index + 1, text=normalize_text(page.get_text("text", sort=False)))
+                    ExtractedPage(page_number=index + 1, text=normalize_text(_pdf_page_text(page)))
                     for index, page in enumerate(document)
                 ]
             except Exception as exc:
                 raise ExtractionError("Text could not be read from the PDF.") from exc
         return ExtractionResult(pages=pages, has_native_pages=True)
+
+
+def _pdf_page_text(page) -> str:
+    # Content-stream order (sort=False): sorting by coordinates interleaves the lines of
+    # multi-column layouts and reverses Arabic lines.
+    text = page.get_text("text", sort=False)
+    if rtl.ARABIC.search(text):
+        # Right-to-left lines need rebuilding from glyph positions (see rtl.py).
+        return rtl.page_text(page)
+    return text
 
 
 class DocxTextExtractor:

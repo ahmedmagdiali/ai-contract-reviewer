@@ -96,7 +96,9 @@ plus per-IP request limits. All are configurable.
 4. Extract text:
    - **PDF** (PyMuPDF): one entry per page, in content-stream order (coordinate sorting was
      removed because it reversed Arabic lines and interleaved columns). Arabic presentation-form
-     glyphs are mapped back to letters. Encrypted PDFs and PDFs over
+     glyphs are mapped back to letters. On pages containing Arabic, right-to-left lines are
+     rebuilt from glyph positions (`rtl.py`): producers store RTL text as visual fragments, which
+     otherwise misplaces numbers and Latin names. Encrypted PDFs and PDFs over
      `MAX_PDF_PAGES` fail with a clear reason. PDFs with no text layer are marked `no_text`.
      OCR is not supported yet.
    - **DOCX** (python-docx's safe XML parser): a walk of the document XML in reading order,

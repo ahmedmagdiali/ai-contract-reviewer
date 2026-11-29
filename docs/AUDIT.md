@@ -21,7 +21,7 @@ Status:
 | Severity | Found | Fixed | Mitigated | Open |
 | --- | --- | --- | --- | --- |
 | Critical | 1 | 1 | – | – |
-| High | 13 | 12 | 1 | – |
+| High | 13 | 13 | – | – |
 | Medium | 10 | 4 | 1 | 5 |
 | Low | 5 | 1 | – | 4 |
 
@@ -161,21 +161,42 @@ production build pass.
   `backend/Dockerfile:24` now runs `python -c "import app.main, app.worker"` during the
   build, so a missing runtime dependency fails the build, not the deploy.
 
-### H13. Arabic PDF extraction misplaces numbers and some letters — Mitigated, still open
-- **Evidence:**
-  - In a Chrome-printed Arabic contract, numbers, percentages and punctuation at the edges of
-    RTL lines come out in visual order. The line *"المادة 2: يدفع العميل مبلغ 5,000 ريال … 2%"*
-    extracts as *". عن كل شهر%2 لاير … قدرها5,000 : يدفع العميل مبلغ2 المادة"*.
-  - The lam-alef ligature comes out reversed ("خالل" for "خلال").
-  - In the real-OpenAI run, this produced a **false "critical: unclear financial clause"**
-    finding (all 29 quotes in that run were otherwise verified).
-- **Mitigation:** `prompting.py:27` tells the model about RTL extraction artifacts for Arabic
-  PDFs. In one re-run, the false critical finding disappeared; one payment finding still
-  called the clause "unclear" (now High). This is one sample, not proof.
-- **Remediation (open):** rebuild Arabic lines character by character from glyph positions
-  with the Unicode bidirectional algorithm, or use OCR (Tesseract `ara`) for Arabic PDFs.
-  Until then, treat analyses of Arabic **PDFs** with extra caution. Arabic **DOCX** files are
-  not affected.
+### H13. Arabic PDF extraction misplaces numbers and some letters — Fixed (follow-up, 29 Nov 2026)
+- **Evidence:** PDF producers emit right-to-left text as left-to-right visual fragments. In a
+  Chrome-printed Arabic contract, *"المادة 2: يدفع العميل مبلغ 5,000 ريال … 2%"* extracted as
+  *". عن كل شهر%2 لاير … قدرها5,000 : يدفع العميل مبلغ2 المادة"*. Ligatures came out reversed
+  ("خالل" for "خلال"). In a real gpt-5-mini analysis this produced a **false "critical: unclear
+  financial clause"** finding.
+- **Fix:** `backend/app/services/document_processing/rtl.py`. Lines that are mostly Arabic are
+  rebuilt from glyph positions:
+  - merge fragments on one baseline;
+  - group ligature parts with their glyph;
+  - order glyphs right to left;
+  - restore left-to-right runs (numbers, Latin names);
+  - repair mirrored brackets, and the alef lost from "اً" by font mappings.
+
+  Pages without Arabic use the previous extraction unchanged.
+- **Measured** against the source text, on 9 PDFs from 3 producers (Chrome in 7 fonts, MuPDF,
+  ReportLab + arabic-reshaper):
+
+  | | Before | After |
+  | --- | --- | --- |
+  | Lines matching the source exactly | 7/63 | **52/63** |
+  | Average similarity | 0.667 | **0.998** |
+  | Lines with all numbers correct | 33/63 | **63/63** |
+
+- **Real AI re-run** on the same contract: the false critical finding is gone. Payments are
+  extracted as "5,000 ريال سعودي" monthly and "2%" late interest; 29/29 quotes verified.
+- **Tests:** `tests/test_arabic_extraction.py` (5 producer fixtures with source text, plus unit
+  tests for each reconstruction rule).
+- **Residual (Low):**
+  - a few font-specific ligatures still drop or swap a letter (e.g. Arial's "ريال" ligature
+    after "بال", one diacritic in Tahoma/Geeza);
+  - PDFs whose text layer has no Unicode mapping still need OCR;
+  - PDFs from Microsoft Word and LibreOffice were not available to test;
+  - for a Latin word next to a number in an Arabic line ("5,000 USD" vs "USD 5,000"), the two
+    orders are drawn identically, so the pair is read right to left;
+  - the prompt still tells the model about possible minor ligature artefacts.
 
 ## Medium
 
