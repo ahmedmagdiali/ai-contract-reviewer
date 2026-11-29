@@ -2,29 +2,6 @@ import hashlib
 import hmac
 import secrets
 
-from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerificationError
-
-_password_hasher = PasswordHasher()
-
-# Used to equalise timing when a login is attempted for an unknown email.
-_DUMMY_HASH = _password_hasher.hash("timing-equaliser-not-a-real-password")
-
-
-def hash_password(password: str) -> str:
-    return _password_hasher.hash(password)
-
-
-def verify_password(password: str, password_hash: str | None) -> bool:
-    try:
-        return _password_hasher.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
-    except (VerificationError, InvalidHashError):
-        return False
-
-
-def password_needs_rehash(password_hash: str) -> bool:
-    return _password_hasher.check_needs_rehash(password_hash)
-
 
 def generate_token() -> str:
     """URL-safe random token with 256 bits of entropy."""
@@ -38,3 +15,17 @@ def hash_token(token: str) -> str:
 
 def tokens_match(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())
+
+
+def generate_login_code(digits: int = 6) -> str:
+    return f"{secrets.randbelow(10**digits):0{digits}d}"
+
+
+def hash_login_code(secret_key: str, email: str, code: str) -> str:
+    """Keyed hash of a one-time code, bound to the email it was sent to.
+
+    A plain hash of a 6-digit code could be reversed by trying all million values, so the
+    server secret is mixed in: a leaked database alone does not reveal valid codes.
+    """
+    message = f"{email.lower()}:{code}".encode()
+    return hmac.new(secret_key.encode(), message, hashlib.sha256).hexdigest()

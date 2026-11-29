@@ -20,14 +20,16 @@ schema is at `/api/openapi.json`.
 | Status | Codes |
 | --- | --- |
 | 400 | `empty_file`, `preview_unavailable`, `bad_request` |
-| 401 | `not_authenticated`, `session_expired`, `invalid_credentials` |
+| 400 | `consent_required`, `no_text_to_analyze`, `contract_too_long`, `ai_not_configured`, `unsafe_endpoint`, `invalid_ai_settings` |
+| 409 | `analysis_in_progress` |
+| 400 | `invalid_code` (wrong, expired, used, locked or never requested; deliberately not distinguished) |
+| 401 | `not_authenticated`, `session_expired` |
 | 403 | `csrf_failed` |
 | 404 | `not_found`, `page_not_found`, `file_missing` (another user's resources also return 404) |
-| 409 | `email_taken` |
 | 413 | `file_too_large` |
 | 415 | `unsupported_file` |
 | 422 | `validation_error` (`details` lists field errors without echoing input) |
-| 429 | `too_many_requests` (`details.retry_after_seconds`) |
+| 429 | `too_many_requests` (`details.retry_after_seconds`), `analysis_limit` |
 
 ## Endpoints
 
@@ -35,8 +37,9 @@ schema is at `/api/openapi.json`.
 | --- | --- | --- |
 | GET | `/api/health` | Liveness + database check (`503` if the DB is down) |
 | GET | `/api/config` | Public limits: `max_upload_size_mb`, `supported_formats` |
-| POST | `/api/auth/register` | `{email, password, full_name, preferred_locale}` → user, sets cookies |
-| POST | `/api/auth/login` | `{email, password}` → user, sets cookies |
+| POST | `/api/auth/login/code` | `{email}` → `202`. Emails a 6-digit sign-in code if an account exists (same response either way) |
+| POST | `/api/auth/register/code` | `{email, full_name, preferred_locale}` → `202`. Emails a code that creates the account when verified; an existing address gets a sign-in code instead |
+| POST | `/api/auth/verify` | `{email, code}` → user, sets session cookies |
 | POST | `/api/auth/logout` | Revokes the session, clears cookies |
 | GET | `/api/auth/me` | Current user |
 | PATCH | `/api/auth/me` | `{preferred_locale: "en" \| "ar"}` |
@@ -49,6 +52,13 @@ schema is at `/api/openapi.json`.
 | GET | `/api/contracts/{id}/pages` | `[{page_number, text, character_count}]` |
 | GET | `/api/contracts/{id}/pages/{n}/image` | PNG render of a PDF page |
 | GET | `/api/contracts/{id}/file` | Original file (attachment) |
+| GET | `/api/ai/provider` | Where this account's contracts would be sent: `{available, mode, label, model, reason}` |
+| GET | `/api/ai/settings` | Account AI settings (never includes the key; `has_api_key`, `api_key_hint`) |
+| PUT | `/api/ai/settings` | `{mode: "system"\|"openai"\|"custom", api_key?, base_url?, model?}`. Omit `api_key` to keep it, `""` to remove it |
+| POST | `/api/ai/settings/test` | Sends a tiny prompt (no contract data) to the configured provider |
+| POST | `/api/contracts/{id}/analyses` | `{consent: true}` → `202` queued run |
+| GET | `/api/contracts/{id}/analyses` | Runs for a contract, newest first |
+| GET | `/api/analyses/{run_id}` | Run with per-module results (`output` follows `app/schemas/analysis_outputs.py`, plus `source_verified` on every quoted item) |
 
 ### Contract object
 
@@ -77,8 +87,10 @@ text is returned as a single page.
 ### Example (curl)
 
 ```bash
+curl -H 'Content-Type: application/json' -d '{"email":"me@example.com"}' http://localhost:3000/api/auth/login/code
+# read the 6-digit code from the email (or the API log with EMAIL_BACKEND=console), then:
 curl -c jar -b jar -H 'Content-Type: application/json' \
-  -d '{"email":"me@example.com","password":"a-long-password"}' http://localhost:3000/api/auth/login
+  -d '{"email":"me@example.com","code":"123456"}' http://localhost:3000/api/auth/verify
 CSRF=$(awk '/acr_csrf/ {print $7}' jar)
 curl -b jar -H "X-CSRF-Token: $CSRF" -F file=@contract.pdf http://localhost:3000/api/contracts
 ```

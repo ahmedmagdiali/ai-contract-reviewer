@@ -3,11 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 
-import { ApiError } from "@/lib/api-client";
+import { ApiError, readCookie } from "@/lib/api-client";
+import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/config";
 import { useI18n } from "@/lib/i18n/provider";
 import type { User } from "@/types/api";
 
-import { authApi, type LoginInput, type RegisterInput } from "./api";
+import { authApi } from "./api";
 
 export const currentUserKey = ["auth", "me"] as const;
 
@@ -20,36 +21,35 @@ export function useCurrentUser() {
   });
 }
 
-/** Signed-in users see the interface in their saved language. */
+/**
+ * Reconcile the interface language after sign-in. A language explicitly chosen on this device
+ * (the locale cookie) wins and is saved to the profile; otherwise the profile language applies.
+ */
 function useApplyUserLocale() {
-  const { locale, setLocale } = useI18n();
+  const { setLocale } = useI18n();
+  const queryClient = useQueryClient();
   return (user: User) => {
-    if (user.preferred_locale !== locale) setLocale(user.preferred_locale);
+    const chosen = readCookie(LOCALE_COOKIE);
+    if (isLocale(chosen)) {
+      if (chosen !== user.preferred_locale) {
+        authApi.updateLocale(chosen).then((updated) => queryClient.setQueryData(currentUserKey, updated), () => {});
+      }
+    } else {
+      setLocale(user.preferred_locale);
+    }
   };
 }
 
-export function useLogin(redirectTo: string) {
+export function useVerifyCode(redirectTo: string) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const applyLocale = useApplyUserLocale();
   return useMutation({
-    mutationFn: (input: LoginInput) => authApi.login(input),
+    mutationFn: authApi.verifyCode,
     onSuccess: (user) => {
       queryClient.setQueryData(currentUserKey, user);
       applyLocale(user);
       router.replace(redirectTo);
-    },
-  });
-}
-
-export function useRegister() {
-  const queryClient = useQueryClient();
-  const router = useRouter();
-  return useMutation({
-    mutationFn: (input: RegisterInput) => authApi.register(input),
-    onSuccess: (user) => {
-      queryClient.setQueryData(currentUserKey, user);
-      router.replace("/dashboard");
     },
   });
 }

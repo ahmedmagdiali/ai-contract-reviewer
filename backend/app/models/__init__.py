@@ -1,6 +1,24 @@
 """Importing this package registers every model on `Base.metadata` (used by Alembic)."""
 
+from app.models.ai_settings import AiProviderMode, UserAiSettings
+from app.models.analysis import AnalysisResult, AnalysisRun, AnalysisStatus, ModuleStatus
 from app.models.contract import Contract, ContractPage, DocumentFormat, ExtractionStatus
+from app.models.login_code import LoginCode, LoginCodePurpose
 from app.models.user import User, UserSession
 
-__all__ = ["Contract", "ContractPage", "DocumentFormat", "ExtractionStatus", "User", "UserSession"]
+__all__ = [
+    "AiProviderMode",
+    "AnalysisResult",
+    "AnalysisRun",
+    "AnalysisStatus",
+    "ModuleStatus",
+    "UserAiSettings",
+    "Contract",
+    "ContractPage",
+    "DocumentFormat",
+    "ExtractionStatus",
+    "LoginCode",
+    "LoginCodePurpose",
+    "User",
+    "UserSession",
+]

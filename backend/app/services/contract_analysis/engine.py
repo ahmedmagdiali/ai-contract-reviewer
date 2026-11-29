@@ -1,0 +1,125 @@
+"""Runs the analysis modules for one queued run (called by the worker)."""
+
+import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.models.analysis import AnalysisResult, AnalysisRun, AnalysisStatus, ModuleStatus
+from app.models.contract import Contract
+from app.repositories.analysis import AiSettingsRepository
+from app.repositories.contracts import ContractRepository
+from app.services.ai.provider import AIProvider, AIProviderError
+from app.services.ai.resolver import build_provider, resolve_provider_config
+from app.services.contract_analysis.grounding import ground_output
+from app.services.contract_analysis.modules import MODULES_BY_NAME, AnalysisModule
+from app.services.contract_analysis.prompting import contract_prompt, system_prompt
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ModuleOutcome:
+    module: AnalysisModule
+    output: dict[str, Any] | None = None
+    error: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    duration_ms: int = 0
+
+
+class AnalysisEngine:
+    def __init__(self, db: Session, settings: Settings, provider: AIProvider | None = None) -> None:
+        self.db = db
+        self.settings = settings
+        # Injected in tests; otherwise resolved per run from the owner's settings.
+        self.provider_override = provider
+
+    def process(self, run: AnalysisRun) -> None:
+        contract = self.db.get(Contract, run.contract_id)
+        try:
+            if contract is None:
+                raise AppError("The contract no longer exists.")
+            provider = self.provider_override or build_provider(
+                resolve_provider_config(self.settings, AiSettingsRepository(self.db).get(run.owner_id)), self.settings
+            )
+        except AppError as exc:
+            self._finish(run, AnalysisStatus.FAILED, error=exc.message)
+            return
+
+        pages = ContractRepository(self.db).get_pages(contract.id)
+        user_prompt = contract_prompt(contract.title, pages, has_native_pages=contract.has_native_pages)
+        page_texts = {page.page_number: page.text for page in pages}
+        modules = [MODULES_BY_NAME[name] for name in run.modules if name in MODULES_BY_NAME]
+
+        def run_module(module: AnalysisModule) -> ModuleOutcome:
+            outcome = ModuleOutcome(module=module)
+            started = time.perf_counter()
+            try:
+                generation = provider.generate(
+                    system=system_prompt(module.instructions, run.output_language), user=user_prompt, schema=module.schema
+                )
+                outcome.output = ground_output(
+                    generation.output.model_dump(mode="json"), page_texts, has_native_pages=contract.has_native_pages
+                )
+                outcome.input_tokens = generation.input_tokens
+                outcome.output_tokens = generation.output_tokens
+            except AIProviderError as exc:
+                outcome.error = str(exc)
+            except Exception:
+                logger.exception("analysis_module_crashed", extra={"run_id": str(run.id), "analysis_module": module.name})
+                outcome.error = "This part of the analysis failed unexpectedly."
+            outcome.duration_ms = int((time.perf_counter() - started) * 1000)
+            logger.info(
+                "analysis_module_finished",
+                extra={
+                    "run_id": str(run.id),
+                    "analysis_module": module.name,
+                    "ok": outcome.error is None,
+                    "duration_ms": outcome.duration_ms,
+                    "input_tokens": outcome.input_tokens,
+                    "output_tokens": outcome.output_tokens,
+                },
+            )
+            return outcome
+
+        # Provider calls run in threads; all database writes stay on this thread's session.
+        with ThreadPoolExecutor(max_workers=max(1, self.settings.ai_module_concurrency)) as pool:
+            outcomes = list(pool.map(run_module, modules))
+
+        for outcome in outcomes:
+            self.db.add(
+                AnalysisResult(
+                    run_id=run.id,
+                    module=outcome.module.name,
+                    module_version=outcome.module.version,
+                    status=ModuleStatus.FAILED if outcome.error else ModuleStatus.COMPLETED,
+                    output=outcome.output,
+                    error=outcome.error,
+                    input_tokens=outcome.input_tokens,
+                    output_tokens=outcome.output_tokens,
+                    duration_ms=outcome.duration_ms,
+                )
+            )
+
+        failed = [outcome for outcome in outcomes if outcome.error]
+        if not failed:
+            self._finish(run, AnalysisStatus.COMPLETED)
+        elif len(failed) == len(outcomes):
+            # Every module usually fails for the same reason (bad key, quota): surface it.
+            self._finish(run, AnalysisStatus.FAILED, error=failed[0].error)
+        else:
+            self._finish(run, AnalysisStatus.PARTIAL, error="Some parts of the analysis failed.")
+
+    def _finish(self, run: AnalysisRun, status: AnalysisStatus, *, error: str | None = None) -> None:
+        run.status = status
+        run.error = error
+        run.completed_at = datetime.now(UTC)
+        self.db.commit()
+        logger.info("analysis_finished", extra={"run_id": str(run.id), "status": status.value})

@@ -10,4 +10,6 @@ psycopg[binary]==3.3.9
 PyMuPDF==2.2
 python-docx==1.2.0
 python-multipart==0.0.34
-argon2-cffi==25.1.0
+openai==3.60.0
+# Encrypts user-supplied AI provider keys at rest.
+cryptography==50.0.2

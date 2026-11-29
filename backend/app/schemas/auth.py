@@ -7,25 +7,35 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 Locale = Literal["en", "ar"]
 
 
-class RegisterRequest(BaseModel):
+class LoginCodeRequest(BaseModel):
     email: EmailStr
-    # Upper bound protects the password hasher from oversized input.
-    password: str = Field(min_length=10, max_length=128)
+
+
+class RegisterCodeRequest(BaseModel):
+    email: EmailStr
     full_name: str = Field(min_length=1, max_length=200)
     preferred_locale: Locale = "en"
 
     @field_validator("full_name")
     @classmethod
     def _strip_name(cls, value: str) -> str:
-        value = value.strip()
+        value = " ".join(value.split())
         if not value:
             raise ValueError("Full name is required.")
         return value
 
 
-class LoginRequest(BaseModel):
+class VerifyCodeRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class CodeSentResponse(BaseModel):
+    """Identical whether or not an account exists, so the endpoint cannot be used to find accounts."""
+
+    detail: str = "If the address can receive a code, one has been sent."
+    expires_in_seconds: int
+    resend_after_seconds: int
 
 
 class UserRead(BaseModel):

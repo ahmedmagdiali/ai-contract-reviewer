@@ -1,6 +1,6 @@
 export const PUBLIC_PATHS = ["/", "/login", "/register"];
 export const AUTH_PATHS = ["/login", "/register"];
-export const PROTECTED_PREFIXES = ["/dashboard", "/contracts"];
+export const PROTECTED_PREFIXES = ["/dashboard", "/contracts", "/settings"];
 
 export const SESSION_COOKIE = "acr_session";
 

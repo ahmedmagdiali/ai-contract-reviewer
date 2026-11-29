@@ -20,7 +20,7 @@ cd frontend && npm run lint && npx tsc --noEmit && npm run build
   business logic in route handlers. Services own the transaction (`commit()`).
 - **Access control.** Every query that touches user data must be scoped by owner in the
   repository. Add a test proving that another user gets `404`.
-- **Privacy.** Never log document content, extracted text, AI prompts/outputs, passwords or
+- **Privacy.** Never log document content, extracted text, AI prompts/outputs, sign-in codes or
   tokens. Log identifiers only.
 - **Errors.** Raise `AppError` subclasses with a stable `code`. The frontend translates codes,
   not messages.

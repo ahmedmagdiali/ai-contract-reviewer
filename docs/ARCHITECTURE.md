@@ -11,11 +11,12 @@ measured requirement calls for it (see [Decisions](#key-technical-decisions)).
                     │   │                      │                                                │
                     │   └──── /*  ──────▶ frontend (Next.js standalone)                          │
                     │                          └──▶ /data/storage (uploaded files, volume)       │
-                    │                          └──▶ AI provider (Phase 2, only on user request)  │
+                    │   worker ──────────────────▶ AI provider (only after the user confirms)    │
                     └───────────────────────────────────────────────────────────────────────────┘
 ```
 
-The browser sees **one origin**. `/api/*` goes to FastAPI and everything else to Next.js. That
+Users sign in without a password: they enter their email, receive a 6-digit code and enter it
+(see [Authentication](#authentication)). The browser sees **one origin**. `/api/*` goes to FastAPI and everything else to Next.js. That
 lets the session live in an `HttpOnly`, `SameSite=Lax` cookie, with no CORS and no tokens in
 JavaScript. In development, `next dev` proxies `/api` to the API through a rewrite, so the setup
 behaves the same way.
@@ -31,7 +32,7 @@ backend/app/
     errors.py             Domain errors -> uniform JSON error responses
     logging.py            JSON logs with request id (never document content)
     middleware.py         Request id + access log, security headers, CSRF, body-size guard
-    security.py           Argon2 password hashing, session token generation/hashing
+    security.py           Session tokens, one-time code generation and keyed hashing
   api/
     router.py             Mounts every route module under /api
     routes/               Thin HTTP handlers: parse input, call a service, return a schema
@@ -40,13 +41,15 @@ backend/app/
   schemas/                Pydantic v2 request/response models
   repositories/           Database queries; every contract query is scoped by owner
   services/
-    auth.py               Registration, login (throttled), sessions
+    auth.py               Passwordless sign-in/registration with emailed codes, sessions
     contracts.py          Upload pipeline, extraction orchestration, deletion
-    login_throttle.py     In-process failed-login limiter
+    rate_limiter.py       In-process per-IP limiter for auth endpoints
+    email/                EmailSender protocol, SMTP + console senders, bilingual templates
     storage/              DocumentStorage protocol + local filesystem implementation
     document_processing/  Validation (magic bytes, zip-bomb guard), text extraction, page rendering
-    ai/                   (Phase 2) provider abstraction
-    contract_analysis/    (Phase 2+) one module per analysis type
+    ai/                   Provider abstraction, OpenAI-compatible + fake providers, resolver
+    contract_analysis/    Analysis modules, prompting, grounding, engine
+  worker.py               Background worker for AI analysis jobs
 migrations/               Alembic migrations
 tests/                    Pytest suite against a real PostgreSQL database
 ```
@@ -59,13 +62,27 @@ before its data is durable. Repositories never commit.
 
 | Table | Purpose |
 | --- | --- |
-| `users` | Account, Argon2 password hash, preferred locale (`en`/`ar`) |
+| `users` | Account: email, name, preferred locale (`en`/`ar`), `email_verified_at`. No passwords |
+| `login_codes` | Emailed one-time codes: HMAC of the code (keyed with `SECRET_KEY`, bound to the email), purpose (`login`/`register`), pending registration details, attempts, expiry, consumption |
 | `user_sessions` | Server-side sessions. Only a SHA-256 **hash** of the token is stored. Revocable. |
 | `contracts` | Metadata for one uploaded document: owner, title, sanitised filename, opaque storage key, format, size, SHA-256, extraction status |
 | `contract_pages` | Extracted text, one row per page (1-based), unique on `(contract_id, page_number)` |
 
 Text is stored **per page** from the start. Every later AI finding has to cite where it came
 from, and the page is the unit a person can check in the viewer.
+
+### Authentication
+
+1. `POST /api/auth/login/code` (or `/register/code` with a name) stores an HMAC of a fresh
+   6-digit code, invalidates older codes for that address, and emails the code from a
+   background task. The response is identical whether or not the account exists.
+2. `POST /api/auth/verify` locks the newest active code (`SELECT … FOR UPDATE`), compares it in
+   constant time and consumes it. A registration code creates the account at this point,
+   so every account has a proven email address.
+3. A server-side session is issued in an `HttpOnly` cookie, as before.
+
+Limits: one code per address per 60 s, 5 per hour, 10-minute expiry, 5 wrong guesses per code,
+plus per-IP request limits. All are configurable.
 
 ### Upload and extraction pipeline
 
@@ -90,7 +107,7 @@ If extraction fails, the upload still succeeds: the contract is kept with
 `extraction_status = failed` and a safe, content-free reason, and the user can retry it.
 Extraction runs synchronously in the request (inside FastAPI's thread pool). At a 20 MB /
 500 page limit that takes seconds, and it avoids a job system in Phase 1. AI analysis will not
-run inside requests; see Phase 2.
+run inside requests; see [AI analysis](#ai-analysis).
 
 ### Document viewer
 
@@ -131,42 +148,50 @@ frontend/src/
   the Gregorian calendar with Latin digits in both languages, so contract dates read
   unambiguously.
 
-## AI integration design (Phase 2)
+## AI analysis
 
 ```
 services/ai/
-  provider.py        AIProvider protocol: generate_structured(messages, schema) -> validated model
-  openai_provider.py OpenAI SDK implementation (structured outputs / JSON schema)
-  registry.py        Chooses a provider from settings (AI_PROVIDER, AI_MODEL, AI_API_KEY)
-  fake_provider.py   Deterministic provider for tests
+  provider.py          AIProvider protocol, ProviderConfig, AIProviderError (user-safe messages)
+  openai_provider.py   OpenAI + any OpenAI-compatible server (strict JSON schema, JSON-mode fallback)
+  fake_provider.py     Deterministic output built from the contract text (dev/tests only)
+  resolver.py          Picks provider/model/key per account (system, own OpenAI key, custom endpoint)
+  endpoint_safety.py   SSRF guard for user-supplied endpoint URLs
 services/contract_analysis/
-  base.py            AnalysisModule protocol: name, version, prompt builder, output schema
-  summary.py, clauses.py, risks.py, obligations.py, payments.py, dates.py, missing_clauses.py
-  qa.py              Ask Your Contract (retrieval over contract_pages + cited answer)
-  grounding.py       Verifies that every quoted clause actually appears in the cited page
+  modules.py           The 7 modules: summary, clauses, risks, obligations, payments, dates, missing_clauses
+  prompting.py         Shared rules + contract text with [[Page N]] markers
+  grounding.py         Verifies every quote against the extracted pages
+  engine.py            Runs the modules for a run (parallel provider calls, results stored per module)
+schemas/analysis_outputs.py  Pydantic schema per module (strict-mode compatible)
+worker.py              `python -m app.worker`: claims queued runs with FOR UPDATE SKIP LOCKED
 ```
 
-Rules the engine enforces:
+Flow:
+1. The contract page shows **Analyze with AI**. The dialog shows the exact provider and model
+   (`GET /api/ai/provider`). Confirming sends `POST /api/contracts/{id}/analyses {consent: true}`.
+2. The API checks ownership, extracted text, length, one active run per contract and the daily
+   per-user limit, then stores a `queued` run with a snapshot of the destination (never the key).
+3. The worker claims the run and resolves the owner's provider again: their settings may have
+   changed, and custom URLs are re-checked. It then calls the 7 modules in parallel threads.
+   Each output is validated by its Pydantic schema, then **grounded**: every `source_text`
+   must occur (after normalising whitespace, punctuation and Arabic diacritics) on a page.
+   - A verified quote gets `source_verified: true` and a page number, corrected if the model cited the wrong page.
+   - An unverified quote is kept but flagged, and loses its page number.
+4. Results are stored per module (JSONB) with token counts and timings. A run is `completed`,
+   `partial` (some modules failed) or `failed`. Runs stuck in `running` are failed after a
+   timeout.
+5. The results page polls until the run is done. It groups risks by level and shows extracted facts
+   ("What the contract says") apart from interpretation ("AI interpretation",
+   "Suggested action"). Each quote links to `/contracts/{id}?page=N` in the viewer.
 
-- **Provider-agnostic.** Modules depend on the `AIProvider` protocol, never on an SDK.
-- **Validated output.** Each module declares a Pydantic schema. Provider output that fails
-  validation is retried once, then marked failed. Raw output is never shown.
-- **Grounding.** Every finding has `source_text` and `page_number`. `grounding.py`
-  normalises the text and checks that the quote occurs on that page; findings that cannot be
-  grounded are flagged `unverified` and never presented as extracted fact.
-  - `Finding` fields: `title`, `description`, `risk_level` (low/medium/high/critical),
-    `source_text`, `page_number | null`, `explanation`, `suggested_action`,
-    `kind` = `extracted` | `interpretation`.
-- **Not found means null.** Prompts and schemas require `null` / `"not_found"`, never a guess.
-- **Consent.** Nothing is sent to a provider until the user clicks *Analyze* on a specific
-  contract, in a dialog that names the provider. Every send is recorded in `analysis_runs`.
-- **Background execution without new infrastructure.** `analysis_runs` doubles as a job table.
-  A separate `worker` container (same image, `python -m app.worker`) claims rows with
-  `SELECT … FOR UPDATE SKIP LOCKED`, so jobs survive restarts without Redis or Celery.
-- **Context size.** Contracts that fit the model's context are sent whole, with page markers.
-  Q&A over larger contracts uses PostgreSQL full-text search (`tsvector` on `contract_pages`)
-  to pick relevant pages. pgvector is considered only if full-text retrieval proves
-  insufficient.
+**Per-account providers.** `user_ai_settings` stores the mode (`system` | `openai` | `custom`),
+model, base URL, and API key encrypted with Fernet (key derived from `SECRET_KEY` via HKDF).
+The API never returns a key, only its last 4 characters. Custom endpoints must be public
+addresses unless `AI_ALLOW_PRIVATE_ENDPOINTS=true`, which suits a trusted self-hosted install
+that uses a local Ollama.
+
+**Context size.** The whole contract is sent with page markers, up to `AI_MAX_INPUT_CHARS`.
+Longer contracts are refused with a clear message. Chunking or retrieval comes with Q&A (Phase 4).
 
 ## Key technical decisions
 
@@ -180,8 +205,13 @@ Rules the engine enforces:
 | Content-based file detection + opaque storage keys | Extensions and MIME types are attacker-controlled; filenames must never become paths | — |
 | Text stored per page; DOCX as one unpaginated page | Citations need pages; inventing DOCX page numbers would be false precision | DOCX→PDF conversion (LibreOffice) is added for page fidelity |
 | Synchronous extraction, background AI analysis | Extraction takes seconds and is deterministic; AI calls are slow and rate-limited | — |
-| DB-backed job table instead of Celery/Redis | One less service to run and back up | Throughput needs multiple workers on several hosts |
-| In-process login throttle | No Redis; adequate for the default single API process | Running more than one API process |
+| DB-backed job table instead of Celery/Redis | One less service to run and back up; SKIP LOCKED allows several workers | Very high job throughput |
+| One structured call per module | Modules stay independent, testable and individually retryable; partial results survive one failure | Token cost matters more than isolation (merge modules) |
+| Server-side quote verification | "Never invent clauses" is enforced, not just prompted | — |
+| OpenAI Chat Completions API for every provider | The widest compatibility (OpenAI, Ollama, LM Studio, vLLM, OpenRouter); strict schema with JSON-mode fallback | A provider needs features only its native API has |
+| Passwordless sign-in with emailed 6-digit codes | No passwords to store, reuse or reset; registration doubles as email verification | Users need offline/2FA options (passkeys) |
+| Email sent in a background task | Constant response time, so the endpoints don't reveal which addresses have accounts; slow SMTP never blocks a request | Delivery must be retried durably (move to the job table) |
+| Per-address code limits in PostgreSQL, per-IP limits in process | Address limits must hold across restarts; IP limits are a cheap first line | Running more than one API process |
 | Custom i18n (two typed dictionaries) instead of an i18n library | Two locales, no ICU needs yet, zero dependency; types guarantee key parity | Pluralisation/ICU messages or more locales |
 | Caddy | Automatic HTTPS certificates with a 30-line config | — |
 | PNG page rendering on the server instead of PDF.js | No large client bundle; same code path will draw highlight boxes later | Text selection inside the page image is needed |

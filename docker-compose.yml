@@ -46,6 +46,18 @@ services:
         condition: service_completed_successfully
     networks: [internal]
 
+  # Runs queued AI analyses (same image as the API).
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    env_file: .env
+    environment: *backend_env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [internal]
+
   frontend:
     build: ./frontend
     restart: unless-stopped

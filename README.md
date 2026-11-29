@@ -10,23 +10,28 @@ The interface is in Arabic and English, with full right-to-left support.
 
 ## Status
 
-**Phase 1 (foundation) is complete.** Accounts, secure upload, PDF/DOCX text extraction, the
-contracts dashboard and a page-by-page document viewer work end to end. AI analysis is
-**not implemented yet**, and the UI says so. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Phases 1 and 2 are complete.** Upload a contract, then run an AI analysis that covers a summary,
+risks, obligations, payments, important dates, key clauses and missing clauses. Every quote is
+checked against the document and linked to its page. Each account chooses its AI source: the
+server's default OpenAI key, its own OpenAI key, or its own OpenAI-compatible model (e.g. Ollama).
+Contract Q&A is next. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 | Available now | Planned |
 | --- | --- |
-| Registration, login, logout (server-side sessions) | AI summary & risk detection (Phase 2) |
-| PDF & DOCX upload with content validation | Clauses, obligations, payments, dates, missing clauses (Phase 3) |
-| Per-page text extraction, scanned-PDF detection | Ask questions about a contract, with citations (Phase 4) |
-| Dashboard, contracts list, contract details | OCR, password reset, S3 storage (Phase 5) |
+| Passwordless sign-in with emailed one-time codes | Ask questions about a contract, with citations (Phase 4) |
+| PDF & DOCX upload with content validation | Highlighting quotes on the page image |
+| Per-page text extraction, scanned-PDF detection | |
+| AI analysis: summary, risks, obligations, payments, dates, clauses, missing clauses | |
+| Source-verified quotes linked to pages; explicit consent before sending | |
+| Per-account AI provider: default, own OpenAI key, or own OpenAI-compatible model | |
+| Dashboard, contracts list, contract details | OCR, passkeys, S3 storage (Phase 5) |
 | Document viewer: extracted text + rendered PDF pages | |
 | Arabic / English UI with RTL | |
 
 ## Tech stack
 
 **Backend:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, PostgreSQL, PyMuPDF,
-python-docx, Pytest.
+python-docx, OpenAI SDK, Pytest.
 **Frontend:** Next.js 16 (App Router), TypeScript, Tailwind CSS 4, shadcn/ui, TanStack Query,
 React Hook Form, Zod.
 **Infrastructure:** Docker, Docker Compose, Caddy (automatic HTTPS).
@@ -43,9 +48,11 @@ docker compose -f docker-compose.dev.yml up -d
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env
+cp .env.example .env            # EMAIL_BACKEND=console: sign-in codes appear in this terminal
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
+# In another terminal: the worker that runs AI analyses
+python -m app.worker
 
 # 3. Frontend on http://localhost:3000 (in another terminal)
 cd frontend
@@ -70,7 +77,7 @@ cd frontend && npm run lint && npx tsc --noEmit && npm run build
 ## Production
 
 ```bash
-cp .env.example .env    # set SITE_ADDRESS, POSTGRES_PASSWORD, COOKIE_SECURE=true
+cp .env.example .env    # set SITE_ADDRESS, POSTGRES_PASSWORD, SECRET_KEY, SMTP_*, COOKIE_SECURE=true
 docker compose up -d --build
 ```
 
@@ -78,6 +85,7 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for VPS setup, migrations, backups 
 
 ## Documentation
 
+- [Technical report (status, testing, cost per analysis)](docs/TECHNICAL_REPORT.md)
 - [Architecture and technical decisions](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [API reference](docs/API.md)
@@ -88,9 +96,9 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for VPS setup, migrations, backups 
 ## Privacy
 
 Uploaded contracts are stored on your server, readable only by the account that uploaded them,
-and never written to logs. No document is sent to any AI provider in the current version.
-When AI analysis is added, sending a contract will require an explicit action from the user
-naming the provider.
+and never written to logs. A contract's text is sent to an AI provider only when its owner
+starts an analysis and confirms a dialog naming the exact provider and model. User API keys are
+stored encrypted.
 
 ## License
 

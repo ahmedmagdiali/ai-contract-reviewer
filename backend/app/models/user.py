@@ -14,8 +14,9 @@ class User(Base):
     # Stored lower-cased; uniqueness is enforced on the normalised value.
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(200))
-    password_hash: Mapped[str] = mapped_column(String(255))
     preferred_locale: Mapped[str] = mapped_column(String(8), default="en", server_default="en")
+    # Set when the user first proves control of the address with a one-time code.
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

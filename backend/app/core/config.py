@@ -2,8 +2,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+_DEV_SECRET_KEY = "development-only-secret-key-do-not-use-in-production"
 
 
 class Settings(BaseSettings):
@@ -29,9 +32,50 @@ class Settings(BaseSettings):
     # Secure cookies require HTTPS. Must be true in production.
     cookie_secure: bool = False
 
-    # Login throttling (per process): max failed attempts per window.
-    login_max_failed_attempts: int = 5
-    login_failure_window_seconds: int = 15 * 60
+    # Server secret used to key one-time-code hashes. Required (32+ chars) in production.
+    secret_key: SecretStr = SecretStr(_DEV_SECRET_KEY)
+
+    # Email one-time login codes
+    login_code_ttl_minutes: int = 10
+    login_code_max_attempts: int = 5
+    login_code_resend_seconds: int = 60
+    login_code_max_per_hour: int = 5
+    # Per client IP, per process (see app/services/rate_limiter.py).
+    auth_ip_max_requests: int = 20
+    auth_ip_window_seconds: int = 15 * 60
+
+    # Outgoing email. "console" prints messages to the log and is refused in production.
+    email_backend: Literal["smtp", "console"] = "console"
+    smtp_host: str = ""
+    smtp_port: int = 465
+    # "ssl" = implicit TLS (usually port 465), "starttls" = upgrade (usually 587).
+    smtp_security: Literal["ssl", "starttls"] = "ssl"
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_timeout_seconds: int = 20
+    mail_from_address: str = ""
+    mail_from_name: str = "Contract Reviewer"
+
+    # AI analysis
+    # System (default) provider used by accounts that don't configure their own.
+    # "fake" returns deterministic output built from the contract text (development/tests only).
+    ai_system_provider: Literal["openai", "fake"] = "openai"
+    openai_api_key: SecretStr = SecretStr("")
+    # Optional: point the system provider at an OpenAI-compatible endpoint instead of api.openai.com.
+    openai_base_url: str = ""
+    ai_model: str = "gpt-5-mini"
+    ai_request_timeout_seconds: int = 180
+    # Contracts longer than this (in characters, ~4 per token) are rejected for analysis.
+    ai_max_input_chars: int = 300_000
+    ai_max_runs_per_user_per_day: int = 20
+    # Analysis modules run in parallel threads within one job.
+    ai_module_concurrency: int = 3
+    # Allow user-defined endpoints on private/loopback addresses (e.g. a local Ollama).
+    # Unset: allowed outside production, blocked in production (server-side request forgery guard).
+    ai_allow_private_endpoints: bool | None = None
+    # Seconds a job may stay "running" before the worker marks it as interrupted.
+    ai_job_timeout_seconds: int = 30 * 60
+    worker_poll_seconds: float = 2.0
 
     # File storage
     storage_dir: Path = Path("./storage")
@@ -46,6 +90,31 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @model_validator(mode="after")
+    def _check_production_settings(self) -> "Settings":
+        if self.environment != "production":
+            return self
+        secret = self.secret_key.get_secret_value()
+        if secret == _DEV_SECRET_KEY or len(secret) < 32:
+            raise ValueError("SECRET_KEY must be set to a random value of at least 32 characters in production.")
+        if self.email_backend != "smtp":
+            raise ValueError("EMAIL_BACKEND must be 'smtp' in production.")
+        if not (self.smtp_host and self.mail_from_address):
+            raise ValueError("SMTP_HOST and MAIL_FROM_ADDRESS are required in production.")
+        if self.ai_system_provider == "fake":
+            raise ValueError("AI_SYSTEM_PROVIDER=fake is not allowed in production.")
+        return self
+
+    @property
+    def private_ai_endpoints_allowed(self) -> bool:
+        if self.ai_allow_private_endpoints is not None:
+            return self.ai_allow_private_endpoints
+        return not self.is_production
+
+    @property
+    def system_ai_available(self) -> bool:
+        return self.ai_system_provider == "fake" or bool(self.openai_api_key.get_secret_value())
 
     @property
     def max_upload_size_bytes(self) -> int:

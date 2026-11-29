@@ -5,6 +5,7 @@ migrations themselves are exercised. Tables are truncated between tests.
 """
 
 import os
+import re
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -24,6 +25,10 @@ os.environ.update(
         "STORAGE_DIR": _STORAGE_DIR,
         "LOG_LEVEL": "WARNING",
         "COOKIE_SECURE": "false",
+        "EMAIL_BACKEND": "console",
+        "AI_SYSTEM_PROVIDER": "fake",
+        "OPENAI_API_KEY": "",
+        "AI_ALLOW_PRIVATE_ENDPOINTS": "false",
     }
 )
 
@@ -34,8 +39,9 @@ from sqlalchemy import text  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
 from app.core.database import get_engine  # noqa: E402
-from app.dependencies.services import get_login_throttle  # noqa: E402
+from app.dependencies.services import get_auth_rate_limiters  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.services.email.sender import OutgoingEmail, get_email_sender  # noqa: E402
 from tests import documents  # noqa: E402
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -55,16 +61,41 @@ def migrated_database() -> Iterator[None]:
 def clean_state() -> Iterator[None]:
     yield
     with get_engine().begin() as connection:
-        connection.execute(text("TRUNCATE contract_pages, contracts, user_sessions, users CASCADE"))
-    get_login_throttle.cache_clear()
+        connection.execute(text("TRUNCATE analysis_results, analysis_runs, user_ai_settings, login_codes, contract_pages, contracts, user_sessions, users CASCADE"))
+    get_auth_rate_limiters.cache_clear()
+    outbox.clear()
     for path in Path(_STORAGE_DIR).rglob("*"):
         if path.is_file():
             path.unlink()
 
 
+class FakeEmailSender:
+    def __init__(self) -> None:
+        self.sent: list[OutgoingEmail] = []
+
+    def send(self, message: OutgoingEmail) -> None:
+        self.sent.append(message)
+
+    def clear(self) -> None:
+        self.sent.clear()
+
+    def last_code_for(self, email: str) -> str:
+        message = next(m for m in reversed(self.sent) if m.to == email.lower())
+        return re.search(r"^(\d{6})$", message.text, re.MULTILINE).group(1)
+
+
+outbox = FakeEmailSender()
+
+
+@pytest.fixture
+def mailbox() -> FakeEmailSender:
+    return outbox
+
+
 @pytest.fixture
 def app():
     application = create_app(get_settings())
+    application.dependency_overrides[get_email_sender] = lambda: outbox
     yield application
     application.dependency_overrides.clear()
 
@@ -75,11 +106,12 @@ def client(app) -> Iterator[TestClient]:
         yield test_client
 
 
-def register(client: TestClient, email: str = "owner@example.com", password: str = "correct-horse-battery") -> dict:
-    response = client.post(
-        "/api/auth/register", json={"email": email, "password": password, "full_name": "Test Owner"}
-    )
-    assert response.status_code == 201, response.text
+def register(client: TestClient, email: str = "owner@example.com", full_name: str = "Test Owner") -> dict:
+    """Create an account through the real code flow and leave the client signed in."""
+    requested = client.post("/api/auth/register/code", json={"email": email, "full_name": full_name})
+    assert requested.status_code == 202, requested.text
+    response = client.post("/api/auth/verify", json={"email": email, "code": outbox.last_code_for(email)})
+    assert response.status_code == 200, response.text
     return response.json()
 
 

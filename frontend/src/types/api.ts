@@ -10,6 +10,12 @@ export interface User {
   created_at: string;
 }
 
+export interface CodeSent {
+  detail: string;
+  expires_in_seconds: number;
+  resend_after_seconds: number;
+}
+
 export type DocumentFormat = "pdf" | "docx";
 export type ExtractionStatus = "pending" | "completed" | "no_text" | "failed";
 
@@ -57,4 +63,149 @@ export interface ApiErrorBody {
 export interface PublicConfig {
   max_upload_size_mb: number;
   supported_formats: string[];
+}
+
+// AI analysis ---------------------------------------------------------------------------------
+
+export type RiskLevel = "low" | "medium" | "high" | "critical";
+export type AiProviderMode = "system" | "openai" | "custom";
+export type AnalysisStatus = "queued" | "running" | "completed" | "partial" | "failed";
+export type AnalysisModuleName =
+  | "summary"
+  | "clauses"
+  | "risks"
+  | "obligations"
+  | "payments"
+  | "dates"
+  | "missing_clauses";
+
+export interface AiProviderInfo {
+  available: boolean;
+  mode: AiProviderMode;
+  label: string | null;
+  model: string | null;
+  reason: string | null;
+}
+
+export interface AnalysisRunSummary {
+  id: string;
+  contract_id: string;
+  status: AnalysisStatus;
+  provider_mode: AiProviderMode;
+  provider_label: string;
+  model: string;
+  output_language: Locale;
+  modules: AnalysisModuleName[];
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface AnalysisResult {
+  module: AnalysisModuleName;
+  module_version: number;
+  status: "completed" | "failed";
+  output: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export interface AnalysisRun extends AnalysisRunSummary {
+  results: AnalysisResult[];
+}
+
+/** Added by the server to every item that cites the contract (see grounding.py). */
+export interface SourceRef {
+  source_text: string | null;
+  page_number: number | null;
+  source_verified: boolean;
+}
+
+export interface Finding extends SourceRef {
+  title: string;
+  description: string;
+  risk_level: RiskLevel;
+  explanation: string;
+  suggested_action: string;
+}
+
+export interface SummaryOutput {
+  contract_type: string | null;
+  parties: (SourceRef & { name: string; role: string | null })[];
+  summary: string;
+  key_points: string[];
+  governing_law: string | null;
+  overall_risk: RiskLevel;
+  overall_risk_reason: string;
+}
+
+export interface ClausesOutput {
+  clauses: (SourceRef & { category: string; title: string; summary: string })[];
+}
+
+export interface RisksOutput {
+  findings: Finding[];
+}
+
+export interface ObligationsOutput {
+  obligations: (SourceRef & {
+    party: string;
+    obligation: string;
+    deadline: string | null;
+    risk_level: RiskLevel;
+    explanation: string;
+    suggested_action: string;
+  })[];
+}
+
+export interface PaymentsOutput {
+  currency: string | null;
+  total_contract_value: string | null;
+  terms: (SourceRef & {
+    kind: string;
+    description: string;
+    amount: string | null;
+    payer: string | null;
+    due: string | null;
+    risk_level: RiskLevel;
+    explanation: string;
+    suggested_action: string;
+  })[];
+}
+
+export interface DatesOutput {
+  term_length: string | null;
+  auto_renewal: boolean | null;
+  renewal_terms: string | null;
+  notice_period: string | null;
+  dates: (SourceRef & { kind: string; description: string; date: string | null; date_text: string | null })[];
+}
+
+export interface MissingClausesOutput {
+  missing: { clause: string; why_it_matters: string; risk_level: RiskLevel; suggested_action: string }[];
+}
+
+export interface AiSettings {
+  mode: AiProviderMode;
+  model: string | null;
+  base_url: string | null;
+  has_api_key: boolean;
+  api_key_hint: string | null;
+  system_available: boolean;
+  system_model: string | null;
+  private_endpoints_allowed: boolean;
+}
+
+export interface AiSettingsUpdate {
+  mode: AiProviderMode;
+  api_key?: string | null;
+  base_url?: string | null;
+  model?: string | null;
+}
+
+export interface AiTestResult {
+  ok: boolean;
+  label: string | null;
+  model: string | null;
+  message: string | null;
 }

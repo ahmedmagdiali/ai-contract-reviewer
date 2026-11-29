@@ -2,68 +2,81 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import { FormField } from "@/components/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ApiError } from "@/lib/api-client";
-import { describeError } from "@/lib/errors";
-import { interpolate } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/provider";
 import { safeRedirectPath } from "@/lib/routes";
+import type { CodeSent } from "@/types/api";
 
-import { useLogin } from "./hooks";
-import { loginSchema, type LoginValues } from "./schemas";
+import { authApi } from "./api";
+import { CodeStep, codeErrorMessage } from "./code-step";
+import { emailSchema, type EmailValues } from "./schemas";
 
 export function LoginForm() {
   const { t } = useI18n();
   const searchParams = useSearchParams();
-  const login = useLogin(safeRedirectPath(searchParams.get("next")));
-  const schema = useMemo(() => loginSchema(t), [t]);
-  const form = useForm<LoginValues>({ resolver: zodResolver(schema), mode: "onTouched" });
-  const { errors } = form.formState;
+  const schema = useMemo(() => emailSchema(t), [t]);
+  const form = useForm<EmailValues>({ resolver: zodResolver(schema), mode: "onTouched" });
+  const [pending, setPending] = useState<{ email: string; sent: CodeSent } | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
-  const errorMessage = login.error ? loginErrorMessage(login.error, t) : null;
-  const sessionExpired = searchParams.has("expired") && !login.error;
+  if (pending) {
+    return (
+      <CodeStep
+        email={pending.email}
+        sent={pending.sent}
+        redirectTo={safeRedirectPath(searchParams.get("next"))}
+        onResend={() => authApi.requestLoginCode(pending.email)}
+        onChangeEmail={() => setPending(null)}
+      />
+    );
+  }
+
+  const onSubmit = form.handleSubmit(async (values) => {
+    setError(null);
+    const email = values.email.trim().toLowerCase();
+    try {
+      setPending({ email, sent: await authApi.requestLoginCode(email) });
+    } catch (caught) {
+      setError(caught);
+    }
+  });
+
+  const sessionExpired = searchParams.has("expired") && !error;
 
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">{t.auth.loginTitle}</h1>
       <p className="mt-1 text-sm text-muted-foreground">{t.auth.loginSubtitle}</p>
 
-      <form className="mt-8 space-y-4" noValidate onSubmit={form.handleSubmit((values) => login.mutate(values))}>
+      <form className="mt-8 space-y-4" noValidate onSubmit={onSubmit}>
         {sessionExpired ? (
           <Alert>
             <AlertDescription>{t.auth.errors.sessionExpired}</AlertDescription>
           </Alert>
         ) : null}
-        {errorMessage ? (
+        {error ? (
           <Alert variant="destructive" role="alert">
-            <AlertDescription>{errorMessage}</AlertDescription>
+            <AlertDescription>{codeErrorMessage(error, t)}</AlertDescription>
           </Alert>
         ) : null}
         <FormField
           id="email"
           type="email"
           autoComplete="email"
+          autoFocus
           label={t.auth.email}
-          error={errors.email?.message}
+          error={form.formState.errors.email?.message}
           dir="ltr"
           {...form.register("email")}
         />
-        <FormField
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          label={t.auth.password}
-          error={errors.password?.message}
-          {...form.register("password")}
-        />
-        <Button type="submit" className="h-10 w-full" disabled={login.isPending}>
-          {login.isPending ? t.auth.signingIn : t.auth.signIn}
+        <Button type="submit" className="h-10 w-full" disabled={form.formState.isSubmitting}>
+          {form.formState.isSubmitting ? t.auth.sendingCode : t.auth.sendCode}
         </Button>
       </form>
 
@@ -75,15 +88,4 @@ export function LoginForm() {
       </p>
     </div>
   );
-}
-
-function loginErrorMessage(error: Error, t: ReturnType<typeof useI18n>["t"]): string {
-  if (error instanceof ApiError) {
-    if (error.code === "invalid_credentials") return t.auth.errors.invalidCredentials;
-    if (error.status === 429) {
-      const seconds = (error.details as { retry_after_seconds?: number } | null)?.retry_after_seconds ?? 900;
-      return interpolate(t.auth.errors.tooManyAttempts, { minutes: Math.ceil(seconds / 60) });
-    }
-  }
-  return describeError(error, t);
 }

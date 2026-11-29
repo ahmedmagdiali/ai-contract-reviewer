@@ -14,14 +14,15 @@ the frontend and Caddy. Caddy obtains and renews HTTPS certificates automaticall
 ```bash
 git clone <repository-url> contract-reviewer && cd contract-reviewer
 cp .env.example .env
-# Edit .env: SITE_ADDRESS=your.domain, POSTGRES_PASSWORD=<strong random>, COOKIE_SECURE=true
+# Edit .env: SITE_ADDRESS, POSTGRES_PASSWORD, SECRET_KEY (openssl rand -base64 48),
+# the SMTP_* / MAIL_FROM_* settings for sign-in emails, COOKIE_SECURE=true
 docker compose up -d --build
 docker compose ps            # all services should be running/healthy; `migrate` exits 0
 curl https://your.domain/api/health
 ```
 
 Startup order is enforced by Compose: `db` becomes healthy → `migrate` runs
-`alembic upgrade head` → `backend` starts and becomes healthy → `frontend` → `caddy`.
+`alembic upgrade head` → `backend` and `worker` (runs AI analyses) start → `frontend` → `caddy`.
 
 ## Configuration
 
@@ -32,11 +33,23 @@ All settings are environment variables (see `.env.example`; full list in
 | --- | --- | --- |
 | `SITE_ADDRESS` | — | Domain for HTTPS, or `:80` for plain-HTTP local testing |
 | `POSTGRES_PASSWORD` | — | Required |
+| `SECRET_KEY` | — | Required in production, 32+ random characters. Changing it invalidates outstanding sign-in codes only |
+| `EMAIL_BACKEND` | `console` | Must be `smtp` in production (the app refuses to start otherwise) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` | —, `465`, `ssl` | `ssl` = implicit TLS (465); `starttls` for 587 |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | — | |
+| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | —, `Contract Reviewer` | Use an address on a domain with SPF, DKIM and DMARC set up, or codes land in spam |
+| `LOGIN_CODE_TTL_MINUTES` / `_MAX_ATTEMPTS` / `_RESEND_SECONDS` / `_MAX_PER_HOUR` | `10` / `5` / `60` / `5` | |
 | `COOKIE_SECURE` | `false` in the app, `true` in `.env.example` | Must be `true` behind HTTPS |
 | `SESSION_TTL_HOURS` | `168` | Session lifetime |
 | `MAX_UPLOAD_SIZE_MB` | `20` | Keep `MAX_REQUEST_BODY` (Caddy) a few MB higher |
 | `MAX_PDF_PAGES` | `500` | |
-| `LOGIN_MAX_FAILED_ATTEMPTS` / `LOGIN_FAILURE_WINDOW_SECONDS` | `5` / `900` | |
+| `AUTH_IP_MAX_REQUESTS` / `AUTH_IP_WINDOW_SECONDS` | `20` / `900` | Per-IP limit for code requests and failed verifications |
+| `OPENAI_API_KEY` | — | Default AI provider for all accounts. Empty = every user must configure their own in Settings |
+| `AI_MODEL` | `gpt-5-mini` | Default model; use **Settings → Test connection** to confirm your key can use it |
+| `OPENAI_BASE_URL` | — | Point the default provider at an OpenAI-compatible endpoint |
+| `AI_MAX_RUNS_PER_USER_PER_DAY` | `20` | Cost control |
+| `AI_MAX_INPUT_CHARS` | `300000` | Longer contracts are refused |
+| `AI_ALLOW_PRIVATE_ENDPOINTS` | `false` in production | Allow users' custom endpoints on private/local addresses (trusted installs only) |
 | `LOG_LEVEL` | `INFO` | |
 
 ## Database migrations
@@ -108,7 +121,8 @@ database is unreachable.
 
 ## Hardening checklist
 
-- [ ] `COOKIE_SECURE=true`, strong `POSTGRES_PASSWORD`
+- [ ] `COOKIE_SECURE=true`, strong `POSTGRES_PASSWORD` and `SECRET_KEY`
+- [ ] SPF/DKIM/DMARC configured for the `MAIL_FROM_ADDRESS` domain; send yourself a sign-in code to confirm delivery
 - [ ] Firewall allows only 22, 80, 443
 - [ ] Full-disk encryption or encrypted volume for Docker data
 - [ ] Automated, encrypted, off-site backups, with a restore you have actually tested

@@ -1,10 +1,18 @@
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Request, Response, status
 
 from app.core.config import Settings
 from app.core.security import generate_token
-from app.dependencies.services import AppSettings, AuthServiceDep, CurrentUser
-from app.schemas.auth import LoginRequest, RegisterRequest, UpdateProfileRequest, UserRead
+from app.dependencies.services import AppSettings, AuthServiceDep, CurrentUser, EmailSenderDep
+from app.schemas.auth import (
+    CodeSentResponse,
+    LoginCodeRequest,
+    RegisterCodeRequest,
+    UpdateProfileRequest,
+    UserRead,
+    VerifyCodeRequest,
+)
 from app.services.auth import IssuedSession
+from app.services.email.sender import deliver
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -37,17 +45,41 @@ def _clear_session_cookies(response: Response, settings: Settings) -> None:
         response.delete_cookie(name, path="/", secure=settings.cookie_secure, samesite="lax")
 
 
-@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-def register(data: RegisterRequest, request: Request, response: Response, auth: AuthServiceDep, settings: AppSettings):
-    issued = auth.register(data, request.headers.get("user-agent"))
-    _set_session_cookies(response, issued, settings)
-    return issued.user
+def _client_ip(request: Request) -> str:
+    # Uvicorn resolves X-Forwarded-For from the trusted reverse proxy (--proxy-headers).
+    return request.client.host if request.client else "unknown"
 
 
-@router.post("/login", response_model=UserRead)
-def login(data: LoginRequest, request: Request, response: Response, auth: AuthServiceDep, settings: AppSettings):
-    client_ip = request.client.host if request.client else "unknown"
-    issued = auth.login(data, client_ip, request.headers.get("user-agent"))
+@router.post("/login/code", response_model=CodeSentResponse, status_code=status.HTTP_202_ACCEPTED)
+def request_login_code(
+    data: LoginCodeRequest, request: Request, background: BackgroundTasks, auth: AuthServiceDep, mailer: EmailSenderDep
+):
+    """Email a sign-in code if an account exists. The response is the same either way."""
+    response, message = auth.request_login_code(data.email, _client_ip(request))
+    if message:
+        background.add_task(deliver, mailer, message)
+    return response
+
+
+@router.post("/register/code", response_model=CodeSentResponse, status_code=status.HTTP_202_ACCEPTED)
+def request_registration_code(
+    data: RegisterCodeRequest,
+    request: Request,
+    background: BackgroundTasks,
+    auth: AuthServiceDep,
+    mailer: EmailSenderDep,
+):
+    """Email a code that creates the account when verified (or a sign-in code if it already exists)."""
+    response, message = auth.request_registration_code(data, _client_ip(request))
+    if message:
+        background.add_task(deliver, mailer, message)
+    return response
+
+
+@router.post("/verify", response_model=UserRead)
+def verify_code(data: VerifyCodeRequest, request: Request, response: Response, auth: AuthServiceDep, settings: AppSettings):
+    """Exchange an emailed code for a session (creating the account for registration codes)."""
+    issued = auth.verify_code(data.email, data.code, _client_ip(request), request.headers.get("user-agent"))
     _set_session_cookies(response, issued, settings)
     return issued.user
 

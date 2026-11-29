@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Download, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
+import { AnalysisPanel } from "@/components/analysis/analysis-panel";
 import { ContractStatusBadge } from "@/components/contracts/contract-status-badge";
 import { usePageCountLabel } from "@/components/contracts/contracts-table";
 import { DeleteContractButton } from "@/components/contracts/delete-contract-button";
@@ -125,6 +126,8 @@ function LoadedContract({ contract }: { contract: Contract }) {
         <DocumentViewer contract={contract} page={page} onPageChange={setPage} />
 
         <aside className="space-y-6">
+          <AnalysisPanel contract={contract} />
+
           <section className="rounded-xl border bg-card p-5">
             <h2 className="text-sm font-semibold">{t.contract.details}</h2>
             <dl className="mt-4 space-y-3 text-sm">
@@ -139,14 +142,6 @@ function LoadedContract({ contract }: { contract: Contract }) {
                 <DetailRow label={t.contract.extractedAt}>{formatDateTime(contract.extracted_at, locale)}</DetailRow>
               ) : null}
             </dl>
-          </section>
-
-          <section className="rounded-xl border bg-card p-5">
-            <h2 className="flex items-center gap-2 text-sm font-semibold">
-              <Sparkles className="size-4 text-primary" aria-hidden />
-              {t.contract.analysisTitle}
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t.contract.analysisBody}</p>
           </section>
         </aside>
       </div>

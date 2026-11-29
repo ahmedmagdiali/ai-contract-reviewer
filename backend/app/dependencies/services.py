@@ -7,19 +7,25 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.models.user import User
-from app.services.auth import AuthService
+from app.services.analysis import AiSettingsService, AnalysisService
+from app.services.auth import AuthRateLimiters, AuthService
 from app.services.contracts import ContractService
-from app.services.login_throttle import LoginThrottle
+from app.services.email.sender import EmailSender, get_email_sender
+from app.services.rate_limiter import RateLimiter
 from app.services.storage.local import LocalDocumentStorage
 
 DbSession = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
+EmailSenderDep = Annotated[EmailSender, Depends(get_email_sender)]
 
 
 @lru_cache
-def get_login_throttle() -> LoginThrottle:
+def get_auth_rate_limiters() -> AuthRateLimiters:
     settings = get_settings()
-    return LoginThrottle(settings.login_max_failed_attempts, settings.login_failure_window_seconds)
+    return AuthRateLimiters(
+        code_requests=RateLimiter(settings.auth_ip_max_requests, settings.auth_ip_window_seconds),
+        failed_verifications=RateLimiter(settings.auth_ip_max_requests, settings.auth_ip_window_seconds),
+    )
 
 
 @lru_cache
@@ -28,9 +34,9 @@ def get_storage() -> LocalDocumentStorage:
 
 
 def get_auth_service(
-    db: DbSession, settings: AppSettings, throttle: Annotated[LoginThrottle, Depends(get_login_throttle)]
+    db: DbSession, settings: AppSettings, limiters: Annotated[AuthRateLimiters, Depends(get_auth_rate_limiters)]
 ) -> AuthService:
-    return AuthService(db, settings, throttle)
+    return AuthService(db, settings, limiters)
 
 
 def get_contract_service(
@@ -39,6 +45,16 @@ def get_contract_service(
     return ContractService(db, settings, storage)
 
 
+def get_analysis_service(db: DbSession, settings: AppSettings) -> AnalysisService:
+    return AnalysisService(db, settings)
+
+
+def get_ai_settings_service(db: DbSession, settings: AppSettings) -> AiSettingsService:
+    return AiSettingsService(db, settings)
+
+
+AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
+AiSettingsServiceDep = Annotated[AiSettingsService, Depends(get_ai_settings_service)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 ContractServiceDep = Annotated[ContractService, Depends(get_contract_service)]
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { FileText, LayoutDashboard, LogOut, Upload, UserRound } from "lucide-react";
+import { FileText, LayoutDashboard, LogOut, Settings, Upload, UserRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +35,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: "/dashboard", label: t.nav.dashboard, icon: LayoutDashboard, exact: true },
     { href: "/contracts", label: t.nav.contracts, icon: FileText, exact: false },
     { href: "/contracts/upload", label: t.nav.upload, icon: Upload, exact: true },
+    { href: "/settings", label: t.nav.settings, icon: Settings, exact: true },
   ];
   const isActive = (href: string, exact: boolean) =>
     exact ? pathname === href : pathname === href || (pathname.startsWith(`${href}/`) && pathname !== "/contracts/upload");

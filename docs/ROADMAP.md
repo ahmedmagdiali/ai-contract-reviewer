@@ -6,8 +6,8 @@ Each phase ends with working, tested features. Nothing is shown in the UI before
 
 - FastAPI backend (settings, JSON logging, error handling, middleware), Alembic migrations
 - PostgreSQL models: users, sessions, contracts, contract pages
-- Authentication: register, login, logout, current user; Argon2; server-side sessions; CSRF;
-  failed-login throttling
+- Passwordless authentication with emailed one-time codes (SMTP), registration as email
+  verification, server-side sessions, CSRF, per-address and per-IP limits
 - Contract upload with content-based validation, size/page/zip-bomb limits, secure storage
 - PDF and DOCX text extraction per page; scanned-PDF detection; retry extraction
 - Contracts list, stats, details, original file download, PDF page rendering, deletion
@@ -15,7 +15,10 @@ Each phase ends with working, tested features. Nothing is shown in the UI before
   progress), contract details with document viewer; Arabic/English with RTL
 - Docker images, Compose stack with Caddy, backup/restore scripts, documentation
 
-## Phase 2 — AI engine and first analyses
+## Phase 2 — AI engine and analyses ✅
+
+Delivered together with the Phase 3 modules:
+
 
 - `services/ai`: `AIProvider` protocol, OpenAI implementation, fake provider for tests,
   provider settings (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, `AI_BASE_URL`)
@@ -25,7 +28,7 @@ Each phase ends with working, tested features. Nothing is shown in the UI before
 - Modules: **Contract Summary**, **Risk Detection**, with grounding verification
 - Analysis results page: findings grouped by risk level, each linking to `?page=N`
 
-## Phase 3 — Remaining extraction modules
+## Phase 3 — Analysis modules ✅ (highlighting still open)
 
 - Clause Extraction, Obligations, Payment Terms & Penalties, Important Dates & Renewal,
   Missing Clauses (with contract-type checklists)
@@ -43,7 +46,8 @@ Each phase ends with working, tested features. Nothing is shown in the UI before
 ## Phase 5 — Hardening and growth
 
 - OCR for scanned PDFs (Tesseract, Arabic + English), optional
-- Email verification and password reset (requires SMTP settings)
+- Durable email delivery (retry through the job table) and delivery monitoring
+- Optional passkeys (WebAuthn) as a second sign-in method
 - Account deletion and data export
 - Audit log of AI submissions; per-user rate limits for analysis
 - Optional S3-compatible storage backend (the `DocumentStorage` protocol already exists)
