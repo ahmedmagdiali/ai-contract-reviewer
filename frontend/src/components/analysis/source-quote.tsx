@@ -7,10 +7,34 @@ import { interpolate } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/provider";
 import type { SourceRef } from "@/types/api";
 
+/** Warning listing factual fields whose numbers could not be found in the contract text. */
+export function UnverifiedDetails({ fields }: { fields?: string[] }) {
+  const { t, locale } = useI18n();
+  if (!fields?.length) return null;
+  const names = fields.map((field) => t.analysis.fieldNames[field] ?? field).join(locale === "ar" ? "، " : ", ");
+  return (
+    <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      {interpolate(t.analysis.unverifiedDetails, { fields: names })}
+    </p>
+  );
+}
+
 /** The verbatim contract text behind a finding, linked to its page in the document viewer. */
 export function SourceQuote({ source, contractId }: { source: SourceRef; contractId: string }) {
   const { t } = useI18n();
-  if (!source.source_text) return null;
+  if (!source.source_text) {
+    // No quote: nothing in the contract backs this item, so it must not read as extracted fact.
+    return (
+      <div className="space-y-1.5">
+        <p className="flex items-start gap-1.5 text-xs text-amber-700">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {t.analysis.noQuoteWarning}
+        </p>
+        <UnverifiedDetails fields={source.unverified_fields} />
+      </div>
+    );
+  }
 
   return (
     <figure className="space-y-1.5">
@@ -37,6 +61,7 @@ export function SourceQuote({ source, contractId }: { source: SourceRef; contrac
           </span>
         ) : null}
       </figcaption>
+      <UnverifiedDetails fields={source.unverified_fields} />
     </figure>
   );
 }

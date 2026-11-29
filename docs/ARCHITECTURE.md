@@ -94,10 +94,14 @@ plus per-IP request limits. All are configurable.
 3. Move the file atomically to `storage/<2 hex>/<32 hex>.<ext>`. The user's filename is never
    used as a path.
 4. Extract text:
-   - **PDF** (PyMuPDF): one entry per page in reading order. Encrypted PDFs and PDFs over
+   - **PDF** (PyMuPDF): one entry per page, in content-stream order (coordinate sorting was
+     removed because it reversed Arabic lines and interleaved columns). Arabic presentation-form
+     glyphs are mapped back to letters. Encrypted PDFs and PDFs over
      `MAX_PDF_PAGES` fail with a clear reason. PDFs with no text layer are marked `no_text`.
      OCR is not supported yet.
-   - **DOCX** (python-docx): paragraphs and tables in document order. Word files have no fixed
+   - **DOCX** (python-docx's safe XML parser): a walk of the document XML in reading order,
+     including content controls, tracked insertions (not deletions), nested tables, text boxes,
+     headers/footers and footnotes. Word files have no fixed
      pagination, so the text is stored as a single page with `has_native_pages = false`. We
      don't invent page numbers.
 5. Save the contract and its pages in one transaction. If anything fails, the stored file is
@@ -105,9 +109,10 @@ plus per-IP request limits. All are configurable.
 
 If extraction fails, the upload still succeeds: the contract is kept with
 `extraction_status = failed` and a safe, content-free reason, and the user can retry it.
-Extraction runs synchronously in the request (inside FastAPI's thread pool). At a 20 MB /
-500 page limit that takes seconds, and it avoids a job system in Phase 1. AI analysis will not
-run inside requests; see [AI analysis](#ai-analysis).
+Extraction runs during the upload request, but in a separate short-lived process with a
+timeout and memory limit (`services/document_processing/isolation.py`), so a malicious file
+can't hang or crash the API. At the 20 MB / 500-page limits this takes seconds. AI analysis
+never runs inside requests; see [AI analysis](#ai-analysis).
 
 ### Document viewer
 

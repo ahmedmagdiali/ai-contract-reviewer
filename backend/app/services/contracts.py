@@ -1,20 +1,21 @@
 import hashlib
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import AppError, FileTooLargeError, NotFoundError
+from app.core.errors import AppError, FileTooLargeError, NotFoundError, PermissionDeniedError, TooManyRequestsError
 from app.models.contract import Contract, ContractPage, ExtractionStatus
 from app.models.user import User
 from app.repositories.contracts import ContractRepository
 from app.schemas.contract import ContractStats
-from app.services.document_processing.extraction import ExtractionError, get_extractor
-from app.services.document_processing.rendering import render_pdf_page_png
+from app.services.document_processing.extraction import ExtractionError
+from app.services.document_processing.isolation import extract_isolated
+from app.services.document_processing.rendering import PageNotFoundError, render_pdf_page_png
 from app.services.document_processing.validation import CONTENT_TYPES, sanitize_filename, validate_document
 from app.services.storage.local import LocalDocumentStorage
 
@@ -70,19 +71,29 @@ class ContractService:
             raise AppError("Page previews are only available for PDF documents.", code="preview_unavailable")
         try:
             return render_pdf_page_png(path, page_number)
-        except ExtractionError as exc:
+        except PageNotFoundError as exc:
             raise NotFoundError(str(exc), code="page_not_found") from exc
+        except ExtractionError as exc:
+            raise AppError(str(exc), code="render_failed") from exc
 
     # Commands ------------------------------------------------------------------------------
 
     def upload(self, owner: User, *, stream: BinaryIO, filename: str | None, title: str | None) -> Contract:
         safe_name = sanitize_filename(filename)
+        stored_bytes, uploads_today = self.contracts.usage_for_owner(owner.id, datetime.now(UTC) - timedelta(days=1))
+        if uploads_today >= self.settings.max_uploads_per_user_per_day:
+            raise TooManyRequestsError("Daily upload limit reached. Try again tomorrow.", code="upload_limit")
         temp_path = self.storage.new_temp_path()
         stored_key: str | None = None
         try:
             size, digest = self._write_limited(stream, temp_path)
             if size == 0:
                 raise AppError("The uploaded file is empty.", code="empty_file")
+            if stored_bytes + size > self.settings.max_storage_per_user_mb * 1024 * 1024:
+                raise PermissionDeniedError(
+                    f"Storage limit of {self.settings.max_storage_per_user_mb} MB reached. Delete contracts to free space.",
+                    code="storage_quota_exceeded",
+                )
             document_format = validate_document(
                 temp_path, safe_name, self.settings.max_docx_uncompressed_mb * 1024 * 1024
             )
@@ -161,9 +172,14 @@ class ContractService:
     def _extract(self, contract: Contract) -> None:
         """Extract text and store it per page. Failures are recorded on the contract, not raised."""
         path = self.storage.path_for(contract.storage_key)
-        extractor = get_extractor(contract.document_format, max_pdf_pages=self.settings.max_pdf_pages)
         try:
-            result = extractor.extract(path)
+            result = extract_isolated(
+                contract.document_format,
+                path,
+                max_pdf_pages=self.settings.max_pdf_pages,
+                timeout_seconds=self.settings.extraction_timeout_seconds,
+                memory_mb=self.settings.extraction_memory_limit_mb,
+            )
         except ExtractionError as exc:
             contract.extraction_status = ExtractionStatus.FAILED
             contract.extraction_error = str(exc)

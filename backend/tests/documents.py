@@ -49,3 +49,46 @@ def make_docx() -> bytes:
     buffer = io.BytesIO()
     document.save(buffer)
     return buffer.getvalue()
+
+
+def make_tricky_docx() -> bytes:
+    """Content python-docx's simple API misses: header/footer, tracked changes, content control, nested table."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    def run(text: str, tag: str = "w:t"):
+        r = OxmlElement("w:r")
+        t = OxmlElement(tag)
+        t.text = text
+        r.append(t)
+        return r
+
+    document = docx.Document()
+    document.sections[0].header.paragraphs[0].text = "HEADER Contract No. 2027-114"
+    document.sections[0].footer.paragraphs[0].text = "FOOTER Confidential"
+    paragraph = document.add_paragraph("The fee is ")
+    inserted = OxmlElement("w:ins")
+    inserted.set(qn("w:id"), "1")
+    inserted.set(qn("w:author"), "a")
+    inserted.append(run("USD 9,000 per month"))
+    paragraph._p.append(inserted)
+    deleted = OxmlElement("w:del")
+    deleted.set(qn("w:id"), "2")
+    deleted.set(qn("w:author"), "a")
+    deleted.append(run("DELETED-TEXT", "w:delText"))
+    paragraph._p.append(deleted)
+
+    control = OxmlElement("w:sdt")
+    content = OxmlElement("w:sdtContent")
+    inner = OxmlElement("w:p")
+    inner.append(run("Governing law: laws of the Kingdom"))
+    content.append(inner)
+    control.append(content)
+    document.element.body.insert(len(document.element.body) - 1, control)
+
+    nested = document.add_table(rows=1, cols=1).cell(0, 0).add_table(rows=1, cols=2)
+    nested.cell(0, 0).text = "Penalty"
+    nested.cell(0, 1).text = "SAR 500 per day"
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()

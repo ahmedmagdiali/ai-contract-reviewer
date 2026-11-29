@@ -20,6 +20,9 @@ COPY --chown=app:app app ./app
 
 USER app
 
+# Fail the build if a runtime import is missing (test-only packages are not installed here).
+RUN python -c "import app.main, app.worker"
+
 ENV STORAGE_DIR=/data/storage
 EXPOSE 8000
 

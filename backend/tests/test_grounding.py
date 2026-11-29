@@ -53,3 +53,45 @@ def test_docx_never_reports_page_numbers():
 def test_nested_items_and_null_quotes():
     out = ground_output({"parties": [{"name": "A", "source_text": None, "page_number": 3}]}, PAGES, has_native_pages=True)
     assert out["parties"][0]["source_verified"] is False and out["parties"][0]["page_number"] is None
+
+
+FEES = {1: "2. FEES. The Client shall pay a monthly fee of USD 4,000 within thirty (30) days.\nStart date: 1 January 2027."}
+
+
+def test_amount_matching_the_page_is_accepted():
+    item = {"source_text": "The Client shall pay a monthly fee of USD 4,000", "page_number": 1, "amount": "USD 4,000", "due": "within 30 days"}
+    out = ground_output({"terms": [item]}, FEES, has_native_pages=True)
+    assert out["terms"][0]["source_verified"] is True and out["terms"][0]["unverified_fields"] == []
+
+
+def test_invented_amount_is_flagged_even_with_a_real_quote():
+    item = {"source_text": "The Client shall pay a monthly fee of USD 4,000", "page_number": 1, "amount": "USD 9,000", "due": None}
+    out = ground_output({"terms": [item]}, FEES, has_native_pages=True)
+    assert out["terms"][0]["source_verified"] is True
+    assert out["terms"][0]["unverified_fields"] == ["amount"]
+
+
+def test_iso_date_matches_prose_date():
+    item = {"source_text": "Start date: 1 January 2027", "page_number": 1, "date": "2027-01-01", "date_text": "1 January 2027"}
+    assert ground_output({"dates": [item]}, FEES, has_native_pages=True)["dates"][0]["unverified_fields"] == []
+
+
+def test_wrong_date_is_flagged():
+    item = {"source_text": "Start date: 1 January 2027", "page_number": 1, "date": "2028-03-15", "date_text": None}
+    assert ground_output({"dates": [item]}, FEES, has_native_pages=True)["dates"][0]["unverified_fields"] == ["date"]
+
+
+def test_arabic_indic_digits_match_western_digits():
+    pages = {1: "يدفع العميل مبلغ ٥٬٠٠٠ ريال شهرياً"}
+    item = {"source_text": "يدفع العميل مبلغ ٥٬٠٠٠ ريال", "page_number": 1, "amount": "5,000 SAR"}
+    assert ground_output({"t": [item]}, pages, has_native_pages=True)["t"][0]["unverified_fields"] == []
+
+
+def test_top_level_total_value_is_checked_against_whole_contract():
+    out = ground_output({"total_contract_value": "USD 48,000", "terms": []}, FEES, has_native_pages=True)
+    assert out["unverified_fields"] == ["total_contract_value"]
+
+
+def test_items_without_numeric_fields_get_no_flag():
+    out = ground_output({"a": {"source_text": "monthly fee of USD 4,000", "page_number": 1, "title": "x"}}, FEES, has_native_pages=True)
+    assert "unverified_fields" not in out["a"]

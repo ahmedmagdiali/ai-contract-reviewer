@@ -11,5 +11,8 @@ PyMuPDF==2.2
 python-docx==1.2.0
 python-multipart==0.0.34
 openai==3.60.0
+# The OpenAI SDK's HTTP stack, used directly for the SSRF-safe transport.
+httpx2==2.16.2
+httpcore2==2.16.2
 # Encrypts user-supplied AI provider keys at rest.
 cryptography==50.0.2

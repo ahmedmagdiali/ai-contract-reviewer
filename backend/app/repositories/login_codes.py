@@ -35,6 +35,13 @@ class LoginCodeRepository:
             select(func.count()).select_from(LoginCode).where(LoginCode.email == email, LoginCode.created_at > since)
         ) or 0
 
+    def failed_attempts_since(self, email: str, since: datetime) -> int:
+        return self.db.scalar(
+            select(func.coalesce(func.sum(LoginCode.failed_attempts), 0)).where(
+                LoginCode.email == email, LoginCode.created_at > since
+            )
+        ) or 0
+
     def invalidate_active(self, email: str, now: datetime) -> None:
         self.db.execute(
             update(LoginCode)

@@ -44,4 +44,39 @@ def test_production_requires_real_secret_and_smtp():
         smtp_host="smtp.example.org",
         mail_from_address="noreply@example.org",
         ai_system_provider="openai",
+        cookie_secure=True,
     )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("", []), ("https://a.example", ["https://a.example"]), ("https://a.example, https://b.example", ["https://a.example", "https://b.example"])],
+)
+def test_cors_origins_parse_from_environment(monkeypatch, raw, expected):
+    # Regression: the documented `CORS_ORIGINS=` line used to crash application startup.
+    monkeypatch.setenv("CORS_ORIGINS", raw)
+    assert Settings(_env_file=None).cors_origins == expected
+
+
+def test_documented_production_env_example_is_valid(monkeypatch):
+    """The root .env.example, with real secrets filled in, must produce a valid production config."""
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[2] / ".env.example"
+    for line in example.read_text().splitlines():
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            monkeypatch.setenv(key, value)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SECRET_KEY", "s" * 48)
+    monkeypatch.setenv("AI_SYSTEM_PROVIDER", "openai")
+    settings = Settings(_env_file=None)
+    assert settings.cookie_secure is True and settings.email_backend == "smtp"
+
+
+def test_production_rejects_insecure_cookies():
+    with pytest.raises(ValidationError, match="COOKIE_SECURE"):
+        Settings(
+            _env_file=None, environment="production", secret_key="x" * 40, email_backend="smtp",
+            smtp_host="h", mail_from_address="a@b.c", cookie_secure=False, ai_system_provider="openai",
+        )

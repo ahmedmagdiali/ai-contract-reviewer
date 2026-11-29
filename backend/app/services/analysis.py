@@ -19,6 +19,7 @@ from app.services.ai.provider import AIProviderError
 from app.services.ai.resolver import AiNotConfiguredError, build_provider, resolve_provider_config
 from app.services.contract_analysis.modules import MODULE_NAMES
 from app.services.contract_analysis.prompting import contract_length
+from app.services.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,15 @@ class AnalysisService:
             raise TooManyRequestsError("Daily analysis limit reached. Try again tomorrow.", code="analysis_limit")
 
         config = resolve_provider_config(self.settings, self.ai_settings.get(owner.id))
+        if config.mode == AiProviderMode.SYSTEM.value and (
+            self.runs.count_system_runs_since(since) >= self.settings.ai_system_max_runs_per_day
+        ):
+            logger.warning("ai_system_daily_budget_reached")
+            raise TooManyRequestsError(
+                "The server's daily AI analysis limit has been reached. Try again tomorrow, "
+                "or use your own AI provider in Settings.",
+                code="ai_daily_budget",
+            )
         run = self.runs.add(
             AnalysisRun(
                 contract_id=contract.id,
@@ -91,10 +101,11 @@ class AnalysisService:
 
 
 class AiSettingsService:
-    def __init__(self, db: Session, settings: Settings) -> None:
+    def __init__(self, db: Session, settings: Settings, test_limiter: RateLimiter | None = None) -> None:
         self.db = db
         self.settings = settings
         self.repository = AiSettingsRepository(db)
+        self.test_limiter = test_limiter
 
     def read(self, owner: User) -> AiSettingsRead:
         stored = self.repository.get(owner.id)
@@ -135,6 +146,11 @@ class AiSettingsService:
 
     def test(self, owner: User) -> AiTestResult:
         """Send a tiny prompt (no contract data) to the configured provider."""
+        if self.test_limiter is not None:
+            key = str(owner.id)
+            if self.test_limiter.retry_after(key) is not None:
+                raise TooManyRequestsError("Too many connection tests. Try again in a few minutes.")
+            self.test_limiter.record(key)
         try:
             config = resolve_provider_config(self.settings, self.repository.get(owner.id))
         except AiNotConfiguredError as exc:

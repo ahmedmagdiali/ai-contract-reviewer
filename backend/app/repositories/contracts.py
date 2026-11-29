@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -30,6 +31,16 @@ class ContractRepository:
             .offset(offset)
         ).all()
         return list(items), total
+
+    def usage_for_owner(self, owner_id: uuid.UUID, since: datetime) -> tuple[int, int]:
+        """(total stored bytes, uploads created after `since`)."""
+        total = self.db.scalar(
+            select(func.coalesce(func.sum(Contract.file_size_bytes), 0)).where(Contract.owner_id == owner_id)
+        )
+        recent = self.db.scalar(
+            select(func.count()).select_from(Contract).where(Contract.owner_id == owner_id, Contract.created_at > since)
+        )
+        return int(total or 0), int(recent or 0)
 
     def count_by_status(self, owner_id: uuid.UUID) -> dict[ExtractionStatus, int]:
         rows = self.db.execute(

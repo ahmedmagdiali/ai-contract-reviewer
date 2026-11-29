@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from app.core.config import get_settings
 from app.core.database import get_session_factory
 from app.core.logging import configure_logging
-from app.models.analysis import AnalysisStatus
+from app.models.analysis import AnalysisRun, AnalysisStatus
 from app.repositories.analysis import AnalysisRepository
 from app.services.ai.provider import AIProvider
 from app.services.contract_analysis.engine import AnalysisEngine
@@ -39,17 +39,27 @@ def process_next(provider: AIProvider | None = None) -> bool:
         run.status = AnalysisStatus.RUNNING
         run.started_at = now
         db.commit()
-        logger.info("analysis_started", extra={"run_id": str(run.id), "modules": len(run.modules)})
+        run_id = run.id
+        logger.info("analysis_started", extra={"run_id": str(run_id), "modules": len(run.modules)})
         try:
             AnalysisEngine(db, settings, provider=provider).process(run)
-        except Exception:
-            logger.exception("analysis_crashed", extra={"run_id": str(run.id)})
+        except Exception as exc:
+            # Roll back first: after a failed flush the session (and `run`) can't be used until then.
             db.rollback()
+            logger.error("analysis_crashed", extra={"run_id": str(run_id), "error_type": type(exc).__name__})
+            _mark_failed(run_id)
+        return True
+
+
+def _mark_failed(run_id) -> None:
+    """Record a crashed run as failed in a fresh session, so it never stays "running"."""
+    with get_session_factory()() as db:
+        run = db.get(AnalysisRun, run_id)
+        if run is not None and run.status == AnalysisStatus.RUNNING:
             run.status = AnalysisStatus.FAILED
             run.error = "The analysis failed unexpectedly. Please try again."
             run.completed_at = datetime.now(UTC)
             db.commit()
-        return True
 
 
 def main() -> None:

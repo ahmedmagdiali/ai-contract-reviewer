@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import AppError, AuthenticationError, TooManyRequestsError
+from app.core.errors import AppError, AuthenticationError, PermissionDeniedError, TooManyRequestsError
 from app.core.security import generate_login_code, generate_token, hash_login_code, hash_token, tokens_match
 from app.models.login_code import LoginCode, LoginCodePurpose
 from app.models.user import User, UserSession
@@ -80,6 +80,9 @@ class AuthService:
     def request_registration_code(
         self, data: RegisterCodeRequest, client_ip: str
     ) -> tuple[CodeSentResponse, OutgoingEmail | None]:
+        if not self.settings.allow_registration:
+            # Same answer for every address, so a closed sign-up cannot be used to find accounts.
+            raise PermissionDeniedError("New registrations are closed.", code="registration_closed")
         self._count_code_request(client_ip)
         email = data.email.lower()
         user = self.users.get_by_email(email)
@@ -106,6 +109,11 @@ class AuthService:
         self._check_ip_limit(self.limiters.failed_verifications, client_ip)
         email = email.lower()
         now = datetime.now(UTC)
+        if self.codes.failed_attempts_since(email, now - timedelta(days=1)) >= self.settings.login_code_max_failed_per_day:
+            # Same error as a wrong code: the lock must not reveal anything about the address.
+            self.limiters.failed_verifications.record(client_ip)
+            logger.warning("login_code_address_locked")
+            raise InvalidCodeError("The code is incorrect or has expired. Request a new code and try again.")
         pending = self.codes.latest_active_for_update(email, now)
         expected = hash_login_code(self.settings.secret_key.get_secret_value(), email, code)
 

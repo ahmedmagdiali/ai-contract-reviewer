@@ -39,7 +39,7 @@ from sqlalchemy import text  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
 from app.core.database import get_engine  # noqa: E402
-from app.dependencies.services import get_auth_rate_limiters  # noqa: E402
+from app.dependencies.services import get_ai_test_limiter, get_auth_rate_limiters  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.services.email.sender import OutgoingEmail, get_email_sender  # noqa: E402
 from tests import documents  # noqa: E402
@@ -63,6 +63,7 @@ def clean_state() -> Iterator[None]:
     with get_engine().begin() as connection:
         connection.execute(text("TRUNCATE analysis_results, analysis_runs, user_ai_settings, login_codes, contract_pages, contracts, user_sessions, users CASCADE"))
     get_auth_rate_limiters.cache_clear()
+    get_ai_test_limiter.cache_clear()
     outbox.clear()
     for path in Path(_STORAGE_DIR).rglob("*"):
         if path.is_file():

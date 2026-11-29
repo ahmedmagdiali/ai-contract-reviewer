@@ -235,3 +235,42 @@ def test_unexpected_engine_crash_marks_run_failed(authed_client, monkeypatch):
     process_next()
     run = authed_client.get(f"/api/analyses/{run_id}").json()
     assert run["status"] == "failed" and "unexpectedly" in run["error"]
+
+
+def test_nul_characters_in_model_output_are_stored_safely(authed_client):
+    """Regression: a real model returned "\\u0000" in a party name and the whole run failed to save."""
+    from app.schemas.analysis_outputs import SummaryOutput
+
+    class NulProvider(FakeProvider):
+        def generate(self, *, system, user, schema):
+            generation = super().generate(system=system, user=user, schema=schema)
+            if schema is SummaryOutput:
+                generation.output.parties[0].name = "\x00Acme\x07 LLC"
+            return generation
+
+    run_id = start(authed_client, uploaded(authed_client)).json()["id"]
+    process_next(provider=NulProvider())
+    run = authed_client.get(f"/api/analyses/{run_id}").json()
+    assert run["status"] == "completed"
+    summary = next(r for r in run["results"] if r["module"] == "summary")
+    assert summary["output"]["parties"][0]["name"] == "Acme LLC"
+
+
+def test_database_failure_while_saving_marks_run_failed(authed_client, monkeypatch):
+    """Regression: a failed database write left the session unusable, the crash handler itself
+    raised PendingRollbackError, and the run stayed 'running' until the stale-job timeout."""
+    from app.schemas.analysis_outputs import SummaryOutput
+
+    class NulProvider(FakeProvider):
+        def generate(self, *, system, user, schema):
+            generation = super().generate(system=system, user=user, schema=schema)
+            if schema is SummaryOutput:
+                generation.output.parties[0].name = "\x00"
+            return generation
+
+    # Disable sanitising so the write really fails inside PostgreSQL, as it did in production.
+    monkeypatch.setattr("app.services.contract_analysis.engine.sanitize_output", lambda node: node)
+    run_id = start(authed_client, uploaded(authed_client)).json()["id"]
+    process_next(provider=NulProvider())
+    run = authed_client.get(f"/api/analyses/{run_id}").json()
+    assert run["status"] == "failed" and "unexpectedly" in run["error"]

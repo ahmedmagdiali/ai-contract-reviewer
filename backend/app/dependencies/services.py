@@ -49,8 +49,16 @@ def get_analysis_service(db: DbSession, settings: AppSettings) -> AnalysisServic
     return AnalysisService(db, settings)
 
 
-def get_ai_settings_service(db: DbSession, settings: AppSettings) -> AiSettingsService:
-    return AiSettingsService(db, settings)
+@lru_cache
+def get_ai_test_limiter() -> RateLimiter:
+    # Each connection test makes the server call a user-chosen URL; keep it occasional.
+    return RateLimiter(max_events=10, window_seconds=15 * 60)
+
+
+def get_ai_settings_service(
+    db: DbSession, settings: AppSettings, test_limiter: Annotated[RateLimiter, Depends(get_ai_test_limiter)]
+) -> AiSettingsService:
+    return AiSettingsService(db, settings, test_limiter)
 
 
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]

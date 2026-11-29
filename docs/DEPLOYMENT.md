@@ -31,23 +31,28 @@ All settings are environment variables (see `.env.example`; full list in
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `SITE_ADDRESS` | — | Domain for HTTPS, or `:80` for plain-HTTP local testing |
+| `SITE_ADDRESS` | — | Your domain (automatic HTTPS). For a local test use `localhost` (Caddy's internal CA); plain HTTP (`:80`) no longer works in production because cookies require HTTPS |
 | `POSTGRES_PASSWORD` | — | Required |
-| `SECRET_KEY` | — | Required in production, 32+ random characters. Changing it invalidates outstanding sign-in codes only |
+| `SECRET_KEY` | — | Required in production, 32+ random characters. Changing it invalidates outstanding sign-in codes **and makes users' saved AI keys unreadable** |
 | `EMAIL_BACKEND` | `console` | Must be `smtp` in production (the app refuses to start otherwise) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` | —, `465`, `ssl` | `ssl` = implicit TLS (465); `starttls` for 587 |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | — | |
 | `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | —, `Contract Reviewer` | Use an address on a domain with SPF, DKIM and DMARC set up, or codes land in spam |
 | `LOGIN_CODE_TTL_MINUTES` / `_MAX_ATTEMPTS` / `_RESEND_SECONDS` / `_MAX_PER_HOUR` | `10` / `5` / `60` / `5` | |
-| `COOKIE_SECURE` | `false` in the app, `true` in `.env.example` | Must be `true` behind HTTPS |
+| `LOGIN_CODE_MAX_FAILED_PER_DAY` | `15` | Wrong guesses per address per 24 h across all codes |
+| `ALLOW_REGISTRATION` | `true` | `false` closes sign-up (existing users can still sign in). Recommended for a private beta |
+| `COOKIE_SECURE` | `false` in the app, `true` in `.env.example` | **Required** `true` in production (the API refuses to start otherwise) |
 | `SESSION_TTL_HOURS` | `168` | Session lifetime |
 | `MAX_UPLOAD_SIZE_MB` | `20` | Keep `MAX_REQUEST_BODY` (Caddy) a few MB higher |
 | `MAX_PDF_PAGES` | `500` | |
+| `MAX_STORAGE_PER_USER_MB` / `MAX_UPLOADS_PER_USER_PER_DAY` | `500` / `50` | Per-account quotas |
+| `EXTRACTION_TIMEOUT_SECONDS` / `EXTRACTION_MEMORY_LIMIT_MB` | `120` / `1536` | Limits for the isolated document-parsing process (memory limit enforced on Linux) |
 | `AUTH_IP_MAX_REQUESTS` / `AUTH_IP_WINDOW_SECONDS` | `20` / `900` | Per-IP limit for code requests and failed verifications |
 | `OPENAI_API_KEY` | — | Default AI provider for all accounts. Empty = every user must configure their own in Settings |
 | `AI_MODEL` | `gpt-5-mini` | Default model; use **Settings → Test connection** to confirm your key can use it |
 | `OPENAI_BASE_URL` | — | Point the default provider at an OpenAI-compatible endpoint |
-| `AI_MAX_RUNS_PER_USER_PER_DAY` | `20` | Cost control |
+| `AI_MAX_RUNS_PER_USER_PER_DAY` | `20` | Per-user cost control |
+| `AI_SYSTEM_MAX_RUNS_PER_DAY` | `200` | **Server-wide** daily cap on analyses billed to `OPENAI_API_KEY` (≈ $10–25/day at most on gpt-5-mini). Your spending ceiling with open registration |
 | `AI_MAX_INPUT_CHARS` | `300000` | Longer contracts are refused |
 | `AI_ALLOW_PRIVATE_ENDPOINTS` | `false` in production | Allow users' custom endpoints on private/local addresses (trusted installs only) |
 | `LOG_LEVEL` | `INFO` | |
@@ -116,12 +121,28 @@ docker compose logs -f backend      # JSON lines: request id, method, path, stat
 docker compose logs -f caddy
 ```
 
-Point an uptime monitor at `https://your.domain/api/health`. It returns `503` if the
-database is unreachable.
+Point an uptime monitor at two URLs:
+
+| URL | 503 means |
+| --- | --- |
+| `https://your.domain/api/health` | API or database down |
+| `https://your.domain/api/health/queue` | Analyses are waiting more than 10 minutes, so the worker is down or stuck (`docker compose logs worker`) |
+
+Alert on `email_send_failed` (sign-in emails failing) and `ai_system_daily_budget_reached`
+(daily AI cap hit) in the backend logs.
+
+### Restarting the worker
+
+`docker compose stop`, `restart` or `up -d` give the worker up to 5 minutes to finish the analysis
+it's running (`stop_grace_period`). If a worker is killed anyway, its analysis is marked
+failed after 15 minutes (`AI_JOB_TIMEOUT_SECONDS`), and the user can run it again.
 
 ## Hardening checklist
 
 - [ ] `COOKIE_SECURE=true`, strong `POSTGRES_PASSWORD` and `SECRET_KEY`
+- [ ] Decide on `ALLOW_REGISTRATION` and set `AI_SYSTEM_MAX_RUNS_PER_DAY` to a budget you accept
+- [ ] Set a spending limit in your OpenAI account as a second ceiling
+- [ ] Uptime monitors on `/api/health` and `/api/health/queue`
 - [ ] SPF/DKIM/DMARC configured for the `MAIL_FROM_ADDRESS` domain; send yourself a sign-in code to confirm delivery
 - [ ] Firewall allows only 22, 80, 443
 - [ ] Full-disk encryption or encrypted volume for Docker data

@@ -1,9 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 _DEV_SECRET_KEY = "development-only-secret-key-do-not-use-in-production"
@@ -23,7 +23,9 @@ class Settings(BaseSettings):
     # Comma-separated list of origins allowed to call the API with credentials.
     # In the default deployment the frontend and API share one origin, so this is only
     # needed when they are served from different hosts.
-    cors_origins: list[str] = Field(default_factory=list)
+    # NoDecode: read as a plain comma-separated string (pydantic-settings would otherwise expect JSON
+    # and refuse to start on "CORS_ORIGINS=" or "https://a,https://b").
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # Sessions
     session_cookie_name: str = "acr_session"
@@ -40,6 +42,11 @@ class Settings(BaseSettings):
     login_code_max_attempts: int = 5
     login_code_resend_seconds: int = 60
     login_code_max_per_hour: int = 5
+    # Wrong guesses allowed per address across all its codes in 24 h (stops guessing across
+    # repeatedly requested codes). Exceeding it blocks sign-in for that address until the window passes.
+    login_code_max_failed_per_day: int = 15
+    # Set false to stop new sign-ups (existing users can still sign in).
+    allow_registration: bool = True
     # Per client IP, per process (see app/services/rate_limiter.py).
     auth_ip_max_requests: int = 20
     auth_ip_window_seconds: int = 15 * 60
@@ -68,19 +75,30 @@ class Settings(BaseSettings):
     # Contracts longer than this (in characters, ~4 per token) are rejected for analysis.
     ai_max_input_chars: int = 300_000
     ai_max_runs_per_user_per_day: int = 20
+    # Server-wide daily cap on analyses that use the default (operator-paid) provider, so open
+    # registration cannot turn into unbounded API spend. 0 disables the default provider.
+    ai_system_max_runs_per_day: int = 200
     # Analysis modules run in parallel threads within one job.
     ai_module_concurrency: int = 3
     # Allow user-defined endpoints on private/loopback addresses (e.g. a local Ollama).
     # Unset: allowed outside production, blocked in production (server-side request forgery guard).
     ai_allow_private_endpoints: bool | None = None
     # Seconds a job may stay "running" before the worker marks it as interrupted.
-    ai_job_timeout_seconds: int = 30 * 60
+    ai_job_timeout_seconds: int = 15 * 60
+    # A queued run older than this means no worker is processing jobs (see /api/health/queue).
+    ai_queue_stall_seconds: int = 10 * 60
     worker_poll_seconds: float = 2.0
 
     # File storage
     storage_dir: Path = Path("./storage")
     max_upload_size_mb: int = 20
+    # Per-account quotas (disk exhaustion guard).
+    max_storage_per_user_mb: int = 500
+    max_uploads_per_user_per_day: int = 50
     max_pdf_pages: int = 500
+    # Text extraction runs in a child process with these limits (memory limit enforced on Linux).
+    extraction_timeout_seconds: int = 120
+    extraction_memory_limit_mb: int = 1536
     # Upper bound on the total uncompressed size of a DOCX archive (zip-bomb guard).
     max_docx_uncompressed_mb: int = 200
 
@@ -104,6 +122,8 @@ class Settings(BaseSettings):
             raise ValueError("SMTP_HOST and MAIL_FROM_ADDRESS are required in production.")
         if self.ai_system_provider == "fake":
             raise ValueError("AI_SYSTEM_PROVIDER=fake is not allowed in production.")
+        if not self.cookie_secure:
+            raise ValueError("COOKIE_SECURE must be true in production (session cookies over HTTPS only).")
         return self
 
     @property

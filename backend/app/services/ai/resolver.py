@@ -64,6 +64,7 @@ def resolve_provider_config(settings: Settings, user_settings: UserAiSettings | 
         model=user_settings.model,
         api_key=api_key,
         base_url=base_url,
+        public_only=not settings.private_ai_endpoints_allowed,
     )
 
 

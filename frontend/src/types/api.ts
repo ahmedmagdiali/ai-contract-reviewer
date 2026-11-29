@@ -119,6 +119,8 @@ export interface SourceRef {
   source_text: string | null;
   page_number: number | null;
   source_verified: boolean;
+  /** Fields whose numbers (amounts, dates, deadlines) were not found in the contract text. */
+  unverified_fields?: string[];
 }
 
 export interface Finding extends SourceRef {
@@ -161,6 +163,7 @@ export interface ObligationsOutput {
 export interface PaymentsOutput {
   currency: string | null;
   total_contract_value: string | null;
+  unverified_fields?: string[];
   terms: (SourceRef & {
     kind: string;
     description: string;

@@ -1,6 +1,6 @@
 import json
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from app.core.crypto import decrypt_secret, encrypt_secret
@@ -119,3 +119,55 @@ def test_private_endpoints_blocked_unless_allowed(url):
     with pytest.raises(UnsafeEndpointError):
         validate_endpoint(url, allow_private=False)
     assert validate_endpoint(url, allow_private=True) == url.rstrip("/")
+
+
+def test_invalid_strict_output_is_retried_once_then_succeeds():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        content = '{"findings": [{"title": 1}]}' if len(calls) == 1 else json.dumps(RISKS)
+        return httpx.Response(200, json=completion(content))
+
+    generation = provider(handler).generate(system="s", user="u", schema=RisksOutput)
+    assert len(calls) == 2 and generation.output.findings[0].risk_level == "high"
+
+
+def test_persistently_invalid_output_fails_safely_without_leaking_content(caplog):
+    secret_quote = "CONFIDENTIAL-CLAUSE-TEXT"
+
+    def handler(request):
+        return httpx.Response(200, json=completion('{"findings": [{"title": "%s"}]}' % secret_quote))
+
+    with pytest.raises(AIProviderError, match="expected format") as raised:
+        provider(handler).generate(system="s", user="u", schema=RisksOutput)
+    assert secret_quote not in str(raised.value) and secret_quote not in caplog.text
+
+
+def test_non_json_output_fails_safely():
+    def handler(request):
+        return httpx.Response(200, json=completion("Sorry, I can't produce JSON."))
+
+    with pytest.raises(AIProviderError, match="expected format"):
+        provider(handler).generate(system="s", user="u", schema=RisksOutput)
+
+
+def test_truncated_output_is_reported():
+    def handler(request):
+        body = completion('{"findings": [')
+        body["choices"][0]["finish_reason"] = "length"
+        return httpx.Response(200, json=body)
+
+    with pytest.raises(AIProviderError, match="cut off"):
+        provider(handler).generate(system="s", user="u", schema=RisksOutput)
+
+
+def test_refusal_is_reported():
+    def handler(request):
+        body = completion("")
+        body["choices"][0]["message"]["content"] = None
+        body["choices"][0]["message"]["refusal"] = "I can't help with that."
+        return httpx.Response(200, json=body)
+
+    with pytest.raises(AIProviderError, match="declined"):
+        provider(handler).generate(system="s", user="u", schema=RisksOutput)

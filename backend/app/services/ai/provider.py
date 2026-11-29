@@ -25,6 +25,8 @@ class ProviderConfig:
     base_url: str | None
     # Use the deterministic fake provider (development/tests only).
     fake: bool = False
+    # User-supplied endpoint: connect only to public IPs (checked per connection), no redirects.
+    public_only: bool = False
 
 
 @dataclass(frozen=True)

@@ -51,6 +51,11 @@ services:
     build: ./backend
     command: ["python", "-m", "app.worker"]
     restart: unless-stopped
+    # On SIGTERM the worker finishes its current analysis (usually 1–3 minutes) before exiting.
+    stop_grace_period: 5m
+    # The image's HTTP health check is for the API; monitor the worker via /api/health/queue.
+    healthcheck:
+      disable: true
     env_file: .env
     environment: *backend_env
     depends_on:

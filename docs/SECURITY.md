@@ -1,54 +1,76 @@
 # Security model
 
-Contracts are confidential business documents. This document lists the threats we design
-against, what is in place, and what is still open.
+Contracts are confidential business documents. This file describes the controls that exist
+in the code and the risks that remain. The evidence behind each item, and the full list of
+findings with their status, is in [AUDIT.md](AUDIT.md) (last audit: 29 November 2026).
 
-## Controls in place (Phase 1)
+## Controls
 
-| Area | Control |
+### Accounts and sessions
+| Control | Implementation |
 | --- | --- |
-| Sign-in | Passwordless: 6-digit codes from `secrets`, emailed, valid 10 minutes, single use, newest code only. Stored as HMAC-SHA256 keyed with `SECRET_KEY` and bound to the address, so a database leak doesn't reveal codes. Compared in constant time under a row lock. Registration creates the account only after the code is verified |
-| Sessions | 256-bit random token in an `HttpOnly`, `SameSite=Lax`, `Secure` (production) cookie. Only its SHA-256 hash is stored. Server-side expiry and revocation on logout |
-| CSRF | Double-submit token: state-changing requests carrying a session cookie must send `X-CSRF-Token` equal to the `acr_csrf` cookie |
-| Brute force | 5 wrong guesses lock a code (a guess succeeds with probability ≤ 5 / 1,000,000 per code); at most 5 codes per address per hour and one per 60 s; per-IP limits on code requests and failed verifications |
-| Account enumeration | Code requests return the same response for known and unknown addresses, and email is sent after the response, so timing is equal. Registering an existing address sends a sign-in code instead of an error. All verification failures share one error code |
-| Authorization | Every contract query is filtered by `owner_id` in the repository layer. Another user's contract returns **404**, not 403, so ids cannot be probed. Covered by tests for every endpoint |
-| Upload validation | Extension allow-list (`.pdf`, `.docx`), magic-byte detection, extension/content agreement, DOCX structure check, zip-bomb guard (total uncompressed size), page-count limit, size limit enforced while streaming, in middleware (Content-Length) and in Caddy (`request_body max_size`) |
-| File storage | Server-generated keys (`ab/<uuid>.pdf`); user filenames are sanitised for display and never used as paths. Keys are validated against a strict pattern and resolved inside the storage root. Files `0600`, directories `0700`, container runs as non-root |
-| Downloads | `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store` |
-| Logging | JSON logs contain ids, status codes and timings only: no request bodies, query strings, extracted text, codes or tokens (the `console` email backend, which logs codes, is refused in production). Validation errors don't echo submitted input |
-| Headers | HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` |
-| Secrets | Configuration only through environment variables. `.env` is git-ignored. The frontend holds no secrets |
-| AI provider keys | Users' keys are encrypted at rest (Fernet, key derived from `SECRET_KEY` via HKDF), never returned by the API (only the last 4 characters), never logged. Provider error messages are replaced with fixed, safe text |
-| AI data flow | A contract is sent only after its owner confirms a dialog naming the provider and model; the API also requires `consent: true` and records the destination and time on the run. Per-user daily limit and one active run per contract |
-| User-supplied endpoints (SSRF) | Custom AI endpoint URLs must be http(s), without credentials, query or fragment, and resolve only to public addresses (checked when saved and before each run) unless `AI_ALLOW_PRIVATE_ENDPOINTS=true` |
-| AI output | Schema-validated; every quote is verified against the extracted text and unverifiable quotes are flagged without a page; contract text is wrapped as data and the model has no tools |
-| Network | Only Caddy publishes ports. PostgreSQL, the API and Next.js are on an internal Docker network |
+| Passwordless sign-in | 6-digit codes from `secrets`, emailed, valid 10 min, single use, newest code only. Stored as HMAC-SHA256 keyed with `SECRET_KEY` and bound to the address; compared in constant time under a row lock |
+| Guessing limits | 5 wrong guesses lock a code; at most 15 wrong guesses per address per 24 h across all codes; 1 code per 60 s and 5 per hour per address; per-IP limits on code requests and failed verifications |
+| Account enumeration | Code requests answer identically for known and unknown addresses, and email is sent after the response. Registering an existing address sends a sign-in code. All verification failures share one error. Closed registration returns the same 403 for everyone |
+| Sessions | 256-bit token in an `HttpOnly`, `SameSite=Lax`, `Secure` cookie; only its SHA-256 hash is stored; server-side expiry (7 days) and revocation on logout. Production refuses to start without `COOKIE_SECURE=true` |
+| CSRF | Double-submit token (`X-CSRF-Token` must equal the `acr_csrf` cookie) on state-changing requests that carry a session. JSON endpoints reject non-JSON content types, so cross-site form posts can't reach them |
+| Redirect after sign-in | Only same-origin paths. Backslashes and control characters are refused |
 
-## Known risks and open items
+### Authorization
+Every contract, page, file, analysis and AI-settings query is filtered by owner in the
+repository layer. Another user's resources return **404**, so ids can't be probed. Tests cover
+every endpoint.
 
-1. **Parsing untrusted documents.** PyMuPDF (MuPDF, C) and python-docx/lxml parse
-   attacker-supplied files. Mitigations: size/page limits, non-root container, no shell-outs.
-   Planned: run extraction in a separate worker process with CPU/memory limits and a timeout,
-   and keep PyMuPDF updated.
-2. **Per-IP limits are per process.** Per-address code limits live in PostgreSQL and hold
-   everywhere. Running several API processes multiplies only the IP limits.
-3. **The mailbox is the only factor.** Whoever controls a user's email can sign in as them.
-   Passkeys are planned as an optional stronger method.
-4. **Email delivery is best effort.** A failed SMTP send is logged (without content) but not
-   retried. The user can request a new code after 60 s.
-5. **Data at rest is not encrypted by the application.** Use full-disk encryption on the VPS
-   and encrypt backups (backups contain every contract).
-6. **AI providers.** Sending a contract to an external provider discloses it to that provider
-   under the provider's terms. Users who need it can use their own provider or a self-hosted model.
-   A contract can still steer the model's *interpretation* through prompt injection, but quotes are verified
-   and the disclaimer is shown on every analysis.
-8. **DNS rebinding.** A custom endpoint's hostname is checked when saved and before each run, but
-   could resolve differently at connection time. Keep `AI_ALLOW_PRIVATE_ENDPOINTS=false` on
-   multi-tenant servers and restrict the worker's outbound network if you need a hard guarantee.
-9. **Rotating `SECRET_KEY`** makes stored user API keys unreadable (users must re-enter them).
-7. **Content Security Policy** is not set yet. It will be added once the frontend's inline
-   script requirements under Next.js 16 are pinned down.
+### Uploads and document processing
+| Control | Implementation |
+| --- | --- |
+| Type checking | Extension allow-list, magic-byte detection, extension/content agreement, DOCX structure check |
+| Size and quota | 20 MB per file, enforced while streaming, in middleware (Content-Length) and at Caddy; 500 MB and 50 uploads per day per account |
+| Malicious content | DOCX zip-bomb guard; XML parsed with entity resolution disabled; PDF page limit |
+| Isolation | Text extraction runs in a separate, short-lived process with a timeout and (Linux) memory limit |
+| Page rendering | Output capped at 2,000 px per side and 4 Mpx in total, so a tiny PDF can't force large allocations |
+| Storage | Server-generated keys; user filenames never become paths; files `0600`, directories `0700`; containers run as non-root |
+| Downloads | `Content-Disposition: attachment`, `nosniff`, `Cache-Control: private, no-store` |
+
+### AI providers
+| Control | Implementation |
+| --- | --- |
+| Consent | Nothing is sent until the user confirms a dialog naming the provider and model; the API requires `consent: true` and records the destination |
+| User API keys | Encrypted at rest (Fernet; key derived from `SECRET_KEY`); never returned (only the last 4 characters); never logged |
+| User-supplied endpoints (SSRF) | URL validated when saved. At connection time the host is resolved, non-public addresses are refused, and the connection is made to exactly the checked IP (defeats DNS rebinding). Redirects are not followed and proxy environment variables are ignored. Private addresses are allowed only with `AI_ALLOW_PRIVATE_ENDPOINTS=true` |
+| Cost limits | 20 analyses per user per day; server-wide daily cap on analyses billed to the operator's key (`AI_SYSTEM_MAX_RUNS_PER_DAY`); one active analysis per contract; connection tests limited to 10 per 15 min per user |
+| Output integrity | Schema-validated (one retry on invalid structure). Every quote is checked against the extracted text, and unverifiable quotes are flagged and lose their page number. Numbers in amounts, dates and deadlines must appear in the cited text. Items without a quote are labelled as AI interpretation. Control characters are stripped before storage |
+| Prompt injection | Contract text is wrapped as data, and the model has no tools; quotes and numbers are verified. Interpretation can still be influenced, and the not-legal-advice disclaimer is shown |
+
+### Transport, headers and logging
+| Control | Implementation |
+| --- | --- |
+| HTTPS | Caddy with automatic certificates, HTTP→HTTPS redirect, HSTS |
+| Headers | CSP (`default-src 'self'`; scripts `'self' 'unsafe-inline'` because of Next.js; `frame-ancestors 'none'`; `object-src 'none'`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` |
+| Client IP | Only Caddy is published; it replaces `X-Forwarded-For`, so per-IP limits can't be bypassed with spoofed headers |
+| Logs | JSON with ids, status codes and timings only. No request bodies, query strings, contract text, AI output, codes, keys or cookies. Exceptions from AI processing are logged by type only. Verified on a full production run (0 matches) |
+| Secrets | Environment variables only (`.env` is git-ignored). Production refuses a weak `SECRET_KEY`, the console email backend, the fake AI provider and insecure cookies |
+
+## Known risks (open)
+
+1. **Arabic PDF extraction (High).** Numbers and punctuation at the edges of right-to-left lines
+   can be misplaced, and some letter pairs reversed. This has produced a false AI finding. A
+   prompt mitigation exists; the real fix (bidirectional line reconstruction or Arabic OCR) is
+   pending. Arabic DOCX files are not affected.
+2. **Per-IP limits are per process.** They're correct for the default single API process. Move
+   them to the database before scaling out. Per-address code limits already live in the database.
+3. **The mailbox is the only sign-in factor.** Whoever controls a user's email can sign in.
+   Someone who knows an address can also block its sign-in for up to 24 h by guessing codes
+   (the price of the guessing cap).
+4. **Email delivery is best effort.** A failed SMTP send is logged, not retried.
+5. **Page rendering runs in the API process.** It's bounded by the pixel cap, but not isolated
+   like extraction.
+6. **Prompt injection** can still influence AI interpretation, though not the verified quotes and numbers.
+7. **Data at rest** isn't encrypted by the application. Use disk encryption and encrypt backups.
+8. **Rotating `SECRET_KEY`** makes stored user API keys unreadable (users re-enter them) and
+   invalidates outstanding sign-in codes.
+9. **AI providers** process contracts under their own terms. Users who need it can use their
+   own provider or a self-hosted model.
 
 ## Reporting a vulnerability
 

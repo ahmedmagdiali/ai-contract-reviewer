@@ -19,23 +19,24 @@ schema is at `/api/openapi.json`.
 
 | Status | Codes |
 | --- | --- |
-| 400 | `empty_file`, `preview_unavailable`, `bad_request` |
+| 400 | `empty_file`, `preview_unavailable`, `render_failed`, `bad_request` |
 | 400 | `consent_required`, `no_text_to_analyze`, `contract_too_long`, `ai_not_configured`, `unsafe_endpoint`, `invalid_ai_settings` |
 | 409 | `analysis_in_progress` |
 | 400 | `invalid_code` (wrong, expired, used, locked or never requested; deliberately not distinguished) |
 | 401 | `not_authenticated`, `session_expired` |
-| 403 | `csrf_failed` |
+| 403 | `csrf_failed`, `registration_closed`, `storage_quota_exceeded` |
 | 404 | `not_found`, `page_not_found`, `file_missing` (another user's resources also return 404) |
 | 413 | `file_too_large` |
 | 415 | `unsupported_file` |
 | 422 | `validation_error` (`details` lists field errors without echoing input) |
-| 429 | `too_many_requests` (`details.retry_after_seconds`), `analysis_limit` |
+| 429 | `too_many_requests` (`details.retry_after_seconds`), `analysis_limit`, `ai_daily_budget`, `upload_limit` |
 
 ## Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/api/health` | Liveness + database check (`503` if the DB is down) |
+| GET | `/api/health/queue` | `{status, queued}`; `503` when analyses wait more than 10 min (worker down) |
 | GET | `/api/config` | Public limits: `max_upload_size_mb`, `supported_formats` |
 | POST | `/api/auth/login/code` | `{email}` → `202`. Emails a 6-digit sign-in code if an account exists (same response either way) |
 | POST | `/api/auth/register/code` | `{email, full_name, preferred_locale}` → `202`. Emails a code that creates the account when verified; an existing address gets a sign-in code instead |

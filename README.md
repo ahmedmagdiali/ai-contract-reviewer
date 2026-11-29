@@ -90,6 +90,7 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for VPS setup, migrations, backups 
 - [Roadmap](docs/ROADMAP.md)
 - [API reference](docs/API.md)
 - [Security model](docs/SECURITY.md)
+- [Production-readiness audit](docs/AUDIT.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [Contributing](CONTRIBUTING.md)
 

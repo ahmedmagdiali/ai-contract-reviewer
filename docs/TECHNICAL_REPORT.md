@@ -1,6 +1,8 @@
 # Technical Report — AI Contract Reviewer
 
-*Status as of 29 November 2026.*
+*Status as of 29 November 2026. A later production-readiness audit fixed 18 issues, mitigated 2, and changed
+some behaviour (limits, extraction, verification); see [AUDIT.md](AUDIT.md), which supersedes
+the testing and security sections below where they differ.*
 
 ## 1. Summary
 

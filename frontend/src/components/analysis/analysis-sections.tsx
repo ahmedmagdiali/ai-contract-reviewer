@@ -22,7 +22,7 @@ import type {
 } from "@/types/api";
 
 import { RISK_ORDER, RiskBadge, riskStyles } from "./risk-badge";
-import { SourceQuote } from "./source-quote";
+import { SourceQuote, UnverifiedDetails } from "./source-quote";
 
 export const SECTION_ICONS: Record<AnalysisModuleName, typeof ShieldAlert> = {
   summary: ScrollText,
@@ -87,7 +87,12 @@ function FindingCard({
   level?: RiskLevel;
   meta?: ReactNode;
   facts?: ReactNode;
-  item: Partial<Finding> & { source_text?: string | null; page_number?: number | null; source_verified?: boolean };
+  item: Partial<Finding> & {
+    source_text?: string | null;
+    page_number?: number | null;
+    source_verified?: boolean;
+    unverified_fields?: string[];
+  };
 }) {
   const { t } = useI18n();
   return (
@@ -106,7 +111,12 @@ function FindingCard({
         {item.source_text !== undefined ? (
           <SourceQuote
             contractId={contractId}
-            source={{ source_text: item.source_text ?? null, page_number: item.page_number ?? null, source_verified: Boolean(item.source_verified) }}
+            source={{
+              source_text: item.source_text ?? null,
+              page_number: item.page_number ?? null,
+              source_verified: Boolean(item.source_verified),
+              unverified_fields: item.unverified_fields,
+            }}
           />
         ) : null}
         {item.explanation ? (
@@ -249,6 +259,9 @@ export function PaymentsSection({ result, contractId }: { result?: AnalysisResul
             <div>
               <dt className="text-muted-foreground">{t.analysis.totalValue}</dt>
               <dd className="mt-0.5 text-lg font-semibold" dir="auto">{output.total_contract_value ?? t.analysis.notStated}</dd>
+              <div className="mt-1">
+                <UnverifiedDetails fields={output.unverified_fields} />
+              </div>
             </div>
             <div>
               <dt className="text-muted-foreground">{t.analysis.currency}</dt>
@@ -344,7 +357,11 @@ export function ClausesSection({ result, contractId }: { result?: AnalysisResult
                 title={clause.title}
                 meta={t.analysis.clauseCategories[clause.category] ?? clause.category}
                 facts={<Labelled label={t.analysis.contractSays}>{clause.summary}</Labelled>}
-                item={{ source_text: clause.source_text, page_number: clause.page_number, source_verified: clause.source_verified }}
+                item={{
+                  source_text: clause.source_text,
+                  page_number: clause.page_number,
+                  source_verified: clause.source_verified,
+                }}
               />
             ))}
           </div>

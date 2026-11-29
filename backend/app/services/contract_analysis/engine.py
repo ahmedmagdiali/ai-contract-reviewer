@@ -1,6 +1,7 @@
 """Runs the analysis modules for one queued run (called by the worker)."""
 
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -22,6 +23,24 @@ from app.services.contract_analysis.modules import MODULES_BY_NAME, AnalysisModu
 from app.services.contract_analysis.prompting import contract_prompt, system_prompt
 
 logger = logging.getLogger(__name__)
+
+
+_UNSAFE_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def sanitize_output(node: Any) -> Any:
+    """Strip NUL and other control characters from model output.
+
+    PostgreSQL cannot store NUL in text/JSONB (a model emitting one made the whole run fail),
+    and control characters have no place in displayed findings.
+    """
+    if isinstance(node, str):
+        return _UNSAFE_CHARS.sub("", node)
+    if isinstance(node, list):
+        return [sanitize_output(item) for item in node]
+    if isinstance(node, dict):
+        return {key: sanitize_output(value) for key, value in node.items()}
+    return node
 
 
 @dataclass
@@ -66,14 +85,20 @@ class AnalysisEngine:
                     system=system_prompt(module.instructions, run.output_language), user=user_prompt, schema=module.schema
                 )
                 outcome.output = ground_output(
-                    generation.output.model_dump(mode="json"), page_texts, has_native_pages=contract.has_native_pages
+                    sanitize_output(generation.output.model_dump(mode="json")),
+                    page_texts,
+                    has_native_pages=contract.has_native_pages,
                 )
                 outcome.input_tokens = generation.input_tokens
                 outcome.output_tokens = generation.output_tokens
             except AIProviderError as exc:
                 outcome.error = str(exc)
-            except Exception:
-                logger.exception("analysis_module_crashed", extra={"run_id": str(run.id), "analysis_module": module.name})
+            except Exception as exc:
+                # Type only: exception messages/tracebacks can contain model output or contract text.
+                logger.error(
+                    "analysis_module_crashed",
+                    extra={"run_id": str(run.id), "analysis_module": module.name, "error_type": type(exc).__name__},
+                )
                 outcome.error = "This part of the analysis failed unexpectedly."
             outcome.duration_ms = int((time.perf_counter() - started) * 1000)
             logger.info(

@@ -91,3 +91,88 @@ def test_storage_rejects_keys_outside_root(tmp_path):
         with pytest.raises(StorageError):
             storage.path_for(key)
     assert storage.path_for(storage.new_key("pdf")).is_relative_to(tmp_path.resolve())
+
+
+def test_render_zoom_caps_pixels_for_huge_pages():
+    from app.services.document_processing.rendering import MAX_PIXELS, MAX_SIDE_PX, render_zoom
+
+    assert render_zoom(595, 842) == 1.5  # A4 keeps the normal zoom
+    for width, height in [(9000, 9000), (14400, 14400), (200, 14400), (14400, 200)]:
+        zoom = render_zoom(width, height)
+        assert max(width, height) * zoom <= MAX_SIDE_PX + 1
+        assert width * height * zoom * zoom <= MAX_PIXELS + 1
+
+
+def test_huge_page_renders_within_memory_budget(tmp_path):
+    """Regression: an 805-byte PDF with a 9000pt page used ~900 MB of RAM to render."""
+    import pymupdf
+
+    from app.services.document_processing.rendering import render_pdf_page_png
+
+    document = pymupdf.open()
+    document.new_page(width=14400, height=14400).insert_text((72, 72), "Huge page")
+    path = tmp_path / "huge.pdf"
+    path.write_bytes(document.tobytes())
+    png = render_pdf_page_png(path, 1)
+    with pymupdf.open(stream=png, filetype="png") as image:
+        assert max(image[0].rect.width, image[0].rect.height) <= 2001
+
+
+def test_isolated_extraction_returns_pages(tmp_path):
+    from app.services.document_processing.isolation import extract_isolated
+
+    path = _write(tmp_path, "a.pdf", documents.make_pdf(["alpha clause text", "beta clause text"]))
+    result = extract_isolated(DocumentFormat.PDF, path, max_pdf_pages=10, timeout_seconds=30, memory_mb=1536)
+    assert [page.text for page in result.pages] == ["alpha clause text", "beta clause text"]
+
+
+def test_isolated_extraction_times_out(tmp_path, monkeypatch):
+    from app.services.document_processing import isolation
+
+    path = _write(tmp_path, "a.pdf", documents.make_pdf(["x"]))
+    with pytest.raises(ExtractionError, match="too long"):
+        # A zero timeout cannot be met by a freshly spawned interpreter.
+        isolation.extract_isolated(DocumentFormat.PDF, path, max_pdf_pages=10, timeout_seconds=0, memory_mb=1536)
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_two_column_pdf_keeps_column_order(tmp_path):
+    import pymupdf
+
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_textbox(pymupdf.Rect(50, 50, 290, 400), "LEFT one.\nLEFT two.\nLEFT three.", fontsize=11)
+    page.insert_textbox(pymupdf.Rect(310, 50, 550, 400), "RIGHT one.\nRIGHT two.\nRIGHT three.", fontsize=11)
+    path = _write(tmp_path, "cols.pdf", document.tobytes())
+    text = PdfTextExtractor(max_pages=5).extract(path).pages[0].text
+    # Regression: coordinate sorting interleaved the columns line by line.
+    assert text.index("LEFT three") < text.index("RIGHT one")
+
+
+def test_arabic_pdf_keeps_logical_word_order():
+    text = PdfTextExtractor(max_pages=5).extract(FIXTURES / "arabic_contract_chrome.pdf").pages[0].text
+    # Regression: coordinate sorting reversed the words of every RTL line.
+    assert "يلتزم المورد بتسليم البضائع" in text
+    assert "القانون الحاكم هو نظام المملكة" in text
+
+
+def test_arabic_presentation_forms_are_normalized():
+    assert normalize_text("\ufef3\ufee0\ufe98\ufeb0\u0645") == "يلتزم"
+    assert normalize_text("10 m² ½") == "10 m² ½"
+
+
+def test_docx_extracts_content_python_docx_api_misses(tmp_path):
+    path = _write(tmp_path, "tricky.docx", documents.make_tricky_docx())
+    text = DocxTextExtractor().extract(path).pages[0].text
+    for expected in (
+        "HEADER Contract No. 2027-114",
+        "The fee is USD 9,000 per month",  # tracked insertion
+        "Governing law: laws of the Kingdom",  # content control
+        "Penalty | SAR 500 per day",  # nested table
+        "FOOTER Confidential",
+    ):
+        assert expected in text
+    assert "DELETED-TEXT" not in text  # tracked deletions are not part of the contract
+    assert text.index("The fee") < text.index("Governing law") < text.index("Penalty")

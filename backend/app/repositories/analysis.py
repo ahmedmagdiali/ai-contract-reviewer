@@ -57,6 +57,16 @@ class AnalysisRepository:
             or 0
         )
 
+    def count_system_runs_since(self, since: datetime) -> int:
+        return (
+            self.db.scalar(
+                select(func.count())
+                .select_from(AnalysisRun)
+                .where(AnalysisRun.provider_mode == "system", AnalysisRun.created_at > since)
+            )
+            or 0
+        )
+
     # Worker queries --------------------------------------------------------------------------
 
     def claim_next_queued(self) -> AnalysisRun | None:
