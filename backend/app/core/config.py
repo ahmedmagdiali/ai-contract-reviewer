@@ -132,6 +132,14 @@ class Settings(BaseSettings):
     extraction_memory_limit_mb: int = 1536
     # Upper bound on the total uncompressed size of a DOCX archive (zip-bomb guard).
     max_docx_uncompressed_mb: int = 200
+    # Expensive document endpoints, per user and per API process (in memory, like the auth limits).
+    # Re-extraction runs the isolated extractor inside the request (up to EXTRACTION_TIMEOUT_SECONDS);
+    # each page image is a PDF render. The concurrency caps keep them from occupying every worker
+    # thread: over the cap, a request is refused with 429 instead of waiting.
+    reextract_max_per_hour: int = 10
+    page_images_max_per_minute: int = 120
+    max_concurrent_reextractions: int = 2
+    max_concurrent_page_renders: int = 4
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -22,6 +22,9 @@ class ContractRead(BaseModel):
     extracted_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Pages with no readable text (scanned or image-only), so their content was not extracted and is
+    # never sent to the AI. Set on single-contract responses; null in lists.
+    pages_without_text: list[int] | None = None
 
 
 class ContractList(BaseModel):

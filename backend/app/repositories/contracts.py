@@ -66,6 +66,17 @@ class ContractRepository:
             ).all()
         )
 
+    def pages_without_text(self, contract_id: uuid.UUID, min_characters: int) -> list[int]:
+        """Pages with fewer than `min_characters` non-whitespace characters (scanned or image-only)."""
+        visible = func.length(func.regexp_replace(ContractPage.text, r"\s", "", "g"))
+        return list(
+            self.db.scalars(
+                select(ContractPage.page_number)
+                .where(ContractPage.contract_id == contract_id, visible < min_characters)
+                .order_by(ContractPage.page_number)
+            ).all()
+        )
+
     def get_page(self, contract_id: uuid.UUID, page_number: int) -> ContractPage | None:
         return self.db.scalar(
             select(ContractPage).where(ContractPage.contract_id == contract_id, ContractPage.page_number == page_number)

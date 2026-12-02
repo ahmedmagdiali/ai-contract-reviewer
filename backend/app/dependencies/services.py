@@ -12,7 +12,7 @@ from app.services.auth import AuthRateLimiters, AuthService
 from app.services.chat import ChatService
 from app.services.contracts import ContractService
 from app.services.email.sender import EmailSender, get_email_sender
-from app.services.rate_limiter import RateLimiter
+from app.services.rate_limiter import ConcurrencyLimit, DocumentLimits, RateLimiter
 from app.services.storage.local import LocalDocumentStorage
 
 DbSession = Annotated[Session, Depends(get_db)]
@@ -40,10 +40,24 @@ def get_auth_service(
     return AuthService(db, settings, limiters)
 
 
+@lru_cache
+def get_document_limits() -> DocumentLimits:
+    settings = get_settings()
+    return DocumentLimits(
+        reextract=RateLimiter(settings.reextract_max_per_hour, 60 * 60),
+        page_images=RateLimiter(settings.page_images_max_per_minute, 60),
+        reextract_slots=ConcurrencyLimit(settings.max_concurrent_reextractions),
+        render_slots=ConcurrencyLimit(settings.max_concurrent_page_renders),
+    )
+
+
 def get_contract_service(
-    db: DbSession, settings: AppSettings, storage: Annotated[LocalDocumentStorage, Depends(get_storage)]
+    db: DbSession,
+    settings: AppSettings,
+    storage: Annotated[LocalDocumentStorage, Depends(get_storage)],
+    limits: Annotated[DocumentLimits, Depends(get_document_limits)],
 ) -> ContractService:
-    return ContractService(db, settings, storage)
+    return ContractService(db, settings, storage, limits)
 
 
 def get_analysis_service(db: DbSession, settings: AppSettings) -> AnalysisService:

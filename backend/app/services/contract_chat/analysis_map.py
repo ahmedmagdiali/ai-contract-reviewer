@@ -4,12 +4,14 @@ The analysis is a navigation map, never evidence: only page numbers are used, an
 quotes the server verified against the extracted text. The chat then sends those pages' original
 text, and its own citations are verified again. Nothing new is generated or paid for here.
 
-The map is ignored when the contract was extracted again after the analysis ran (its pages may
-have changed), and is read fresh for every message, so a deleted or re-run analysis applies at once.
+The map is ignored when the contract was extracted again after the analysis read it (its pages may
+have changed; staleness.py), and is read fresh for every message, so a deleted or re-run analysis
+applies at once.
 """
 
 from app.models.analysis import AnalysisRun, ModuleStatus
 from app.models.contract import Contract
+from app.services.contract_analysis.staleness import analysis_is_stale
 
 # Most decision-relevant findings first, so they survive when the page budget runs out.
 _MODULE_ORDER = ("risks", "payments", "obligations", "dates", "clauses", "summary")
@@ -32,7 +34,7 @@ def _verified_items(node) -> list[dict]:
 def analysis_pages(contract: Contract, run: AnalysisRun | None) -> list[int]:
     if run is None or run.contract_id != contract.id:
         return []
-    if contract.extracted_at is not None and run.created_at is not None and run.created_at < contract.extracted_at:
+    if analysis_is_stale(run, contract):
         return []
     results = {r.module: r.output for r in run.results if r.status is ModuleStatus.COMPLETED and r.output}
     pages: list[int] = []

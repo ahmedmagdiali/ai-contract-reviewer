@@ -42,7 +42,7 @@ def upload_contract(
 
 @router.get("/{contract_id}", response_model=ContractRead)
 def get_contract(contract_id: uuid.UUID, user: CurrentUser, contracts: ContractServiceDep):
-    return contracts.get(user, contract_id)
+    return contracts.detail(user, contract_id)
 
 
 @router.delete("/{contract_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -9,6 +9,9 @@ and are not affected.
 import threading
 import time
 from collections import defaultdict, deque
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 
 
 class RateLimiter:
@@ -42,3 +45,30 @@ class RateLimiter:
     def reset(self, key: str) -> None:
         with self._lock:
             self._events.pop(key, None)
+
+
+class ConcurrencyLimit:
+    """At most `slots` operations at once in this process; extra callers are refused, not queued
+    (a waiting request would hold a worker thread, which is what the limit protects)."""
+
+    def __init__(self, slots: int) -> None:
+        self._slots = threading.BoundedSemaphore(max(1, slots))
+
+    @contextmanager
+    def slot(self) -> Iterator[bool]:
+        acquired = self._slots.acquire(blocking=False)
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                self._slots.release()
+
+
+@dataclass(frozen=True)
+class DocumentLimits:
+    """Per-user rate limits and process-wide concurrency caps for expensive document operations."""
+
+    reextract: RateLimiter
+    page_images: RateLimiter
+    reextract_slots: ConcurrencyLimit
+    render_slots: ConcurrencyLimit

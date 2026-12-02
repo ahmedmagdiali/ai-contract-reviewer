@@ -1,6 +1,8 @@
 import hashlib
 import logging
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
@@ -13,10 +15,11 @@ from app.models.contract import Contract, ContractPage, ExtractionStatus
 from app.models.user import User
 from app.repositories.contracts import ContractRepository
 from app.schemas.contract import ContractStats
-from app.services.document_processing.extraction import ExtractionError
+from app.services.document_processing.extraction import MIN_MEANINGFUL_CHARACTERS, ExtractionError
 from app.services.document_processing.isolation import extract_isolated
 from app.services.document_processing.rendering import PageNotFoundError, render_pdf_page_png
 from app.services.document_processing.validation import CONTENT_TYPES, sanitize_filename, validate_document
+from app.services.rate_limiter import ConcurrencyLimit, DocumentLimits, RateLimiter
 from app.services.storage.local import LocalDocumentStorage
 
 logger = logging.getLogger(__name__)
@@ -25,11 +28,13 @@ _CHUNK_SIZE = 1024 * 1024
 
 
 class ContractService:
-    def __init__(self, db: Session, settings: Settings, storage: LocalDocumentStorage) -> None:
+    def __init__(self, db: Session, settings: Settings, storage: LocalDocumentStorage, limits: DocumentLimits | None = None) -> None:
         self.db = db
         self.settings = settings
         self.storage = storage
         self.contracts = ContractRepository(db)
+        # None in direct service use (scripts, tests of other features): no limits applied.
+        self.limits = limits
 
     # Queries -------------------------------------------------------------------------------
 
@@ -38,6 +43,16 @@ class ContractService:
         if contract is None:
             # Same response whether the contract does not exist or belongs to someone else.
             raise NotFoundError("Contract not found.")
+        return contract
+
+    def detail(self, owner: User, contract_id: uuid.UUID) -> Contract:
+        """`get` plus the pages without readable text (for single-contract responses)."""
+        contract = self.get(owner, contract_id)
+        return self._with_coverage(contract)
+
+    def _with_coverage(self, contract: Contract) -> Contract:
+        # Response-only attribute, never stored.
+        contract.pages_without_text = self.contracts.pages_without_text(contract.id, MIN_MEANINGFUL_CHARACTERS)
         return contract
 
     def list_for_owner(self, owner: User, *, limit: int, offset: int) -> tuple[list[Contract], int]:
@@ -66,15 +81,17 @@ class ContractService:
         return contract, path
 
     def render_page(self, owner: User, contract_id: uuid.UUID, page_number: int) -> bytes:
-        contract, path = self.file_path(owner, contract_id)
+        contract, path = self.file_path(owner, contract_id)  # ownership first: others get 404, never 429
         if not contract.has_native_pages:
             raise AppError("Page previews are only available for PDF documents.", code="preview_unavailable")
-        try:
-            return render_pdf_page_png(path, page_number)
-        except PageNotFoundError as exc:
-            raise NotFoundError(str(exc), code="page_not_found") from exc
-        except ExtractionError as exc:
-            raise AppError(str(exc), code="render_failed") from exc
+        limits = self.limits
+        with self._limited(owner, limits.page_images if limits else None, limits.render_slots if limits else None):
+            try:
+                return render_pdf_page_png(path, page_number)
+            except PageNotFoundError as exc:
+                raise NotFoundError(str(exc), code="page_not_found") from exc
+            except ExtractionError as exc:
+                raise AppError(str(exc), code="render_failed") from exc
 
     # Commands ------------------------------------------------------------------------------
 
@@ -136,10 +153,12 @@ class ContractService:
         return contract
 
     def reextract(self, owner: User, contract_id: uuid.UUID) -> Contract:
-        contract = self.get(owner, contract_id)
-        self._extract(contract)
-        self.db.commit()
-        return contract
+        contract = self.get(owner, contract_id)  # ownership first: others get 404, never 429
+        limits = self.limits
+        with self._limited(owner, limits.reextract if limits else None, limits.reextract_slots if limits else None):
+            self._extract(contract)
+            self.db.commit()
+        return self._with_coverage(contract)
 
     def delete(self, owner: User, contract_id: uuid.UUID) -> None:
         contract = self.get(owner, contract_id)
@@ -151,6 +170,28 @@ class ContractService:
         logger.info("contract_deleted", extra={"user_id": str(owner.id), "contract_id": str(contract_id)})
 
     # Internals -----------------------------------------------------------------------------
+
+    @contextmanager
+    def _limited(self, owner: User, rate: RateLimiter | None, slots: ConcurrencyLimit | None) -> Iterator[None]:
+        """Per-user rate limit, then a process-wide concurrency slot; refusals are 429s."""
+        key = str(owner.id)
+        if rate is not None:
+            retry_after = rate.retry_after(key)
+            if retry_after is not None:
+                raise TooManyRequestsError(
+                    "Too many requests for this action. Try again shortly.", details={"retry_after_seconds": retry_after}
+                )
+        if slots is None:
+            if rate is not None:
+                rate.record(key)
+            yield
+            return
+        with slots.slot() as acquired:
+            if not acquired:
+                raise TooManyRequestsError("The server is busy with other documents. Try again in a moment.", code="server_busy")
+            if rate is not None:
+                rate.record(key)
+            yield
 
     def _write_limited(self, stream: BinaryIO, destination: Path) -> tuple[int, str]:
         """Copy the upload to disk, hashing it and aborting as soon as it exceeds the limit."""

@@ -19,6 +19,8 @@ from app.services.ai.provider import AIProviderError
 from app.services.ai.resolver import AiNotConfiguredError, build_provider, resolve_provider_config
 from app.services.contract_analysis.modules import MODULE_NAMES
 from app.services.contract_analysis.prompting import contract_length
+from app.services.contract_analysis.staleness import analysis_is_stale
+from app.services.document_processing.extraction import MIN_MEANINGFUL_CHARACTERS
 from app.services.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
@@ -91,14 +93,25 @@ class AnalysisService:
         return run
 
     def list_for_contract(self, owner: User, contract_id: uuid.UUID) -> list[AnalysisRun]:
-        if self.contracts.get_for_owner(contract_id, owner.id) is None:
+        contract = self.contracts.get_for_owner(contract_id, owner.id)
+        if contract is None:
             raise NotFoundError("Contract not found.")
-        return self.runs.list_for_contract(contract_id, owner.id)
+        runs = self.runs.list_for_contract(contract_id, owner.id)
+        for run in runs:
+            run.stale = analysis_is_stale(run, contract)  # response-only attribute, never stored
+        return runs
 
     def get(self, owner: User, run_id: uuid.UUID) -> AnalysisRun:
         run = self.runs.get_for_owner(run_id, owner.id)
         if run is None:
             raise NotFoundError("Analysis not found.")
+        contract = self.contracts.get_for_owner(run.contract_id, owner.id)
+        run.stale = contract is not None and analysis_is_stale(run, contract)
+        run.pages_without_text = (
+            self.contracts.pages_without_text(contract.id, MIN_MEANINGFUL_CHARACTERS)
+            if contract is not None and run.started_at is not None and not run.stale
+            else None
+        )
         return run
 
 

@@ -40,6 +40,9 @@ class AnalysisRunSummary(BaseModel):
     created_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
+    # The contract was extracted again after this analysis read it: its quotes and pages belong to
+    # the earlier text (staleness.py). The results stay available as history.
+    stale: bool = False
 
 
 class AnalysisResultRead(BaseModel):
@@ -54,6 +57,9 @@ class AnalysisResultRead(BaseModel):
 
 class AnalysisRunRead(AnalysisRunSummary):
     results: list[AnalysisResultRead]
+    # Pages of the analysed text that had no readable text and were not analysed. Null when unknown
+    # (the run is stale, or hasn't read the contract yet).
+    pages_without_text: list[int] | None = None
 
 
 class AiSettingsRead(BaseModel):
