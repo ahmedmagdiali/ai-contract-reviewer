@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { AlertTriangle, CalendarClock, CircleDollarSign, FileWarning, ListChecks, ScrollText, ShieldAlert } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { pageList } from "@/lib/evidence";
 import { formatDate, interpolate } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,7 @@ import type {
 } from "@/types/api";
 
 import { RISK_ORDER, RiskBadge, riskStyles } from "./risk-badge";
-import { SourceQuote, UnverifiedDetails } from "./source-quote";
+import { NeedsReviewBadge, SourceQuote, UnverifiedDetails } from "./source-quote";
 
 export const SECTION_ICONS: Record<AnalysisModuleName, typeof ShieldAlert> = {
   summary: ScrollText,
@@ -92,9 +93,19 @@ function FindingCard({
     page_number?: number | null;
     source_verified?: boolean;
     unverified_fields?: string[];
+    not_in_quote_fields?: string[];
+    review_flags?: string[];
   };
 }) {
   const { t } = useI18n();
+  const source = {
+    source_text: item.source_text ?? null,
+    page_number: item.page_number ?? null,
+    source_verified: Boolean(item.source_verified),
+    unverified_fields: item.unverified_fields,
+    not_in_quote_fields: item.not_in_quote_fields,
+    review_flags: item.review_flags,
+  };
   return (
     <article className="relative overflow-hidden rounded-lg border bg-background p-4 ps-5">
       {level ? <span className={cn("absolute inset-y-0 start-0 w-1", riskStyles[level].bar)} aria-hidden /> : null}
@@ -102,23 +113,16 @@ function FindingCard({
         <h3 className="font-medium" dir="auto">
           {title}
         </h3>
-        {level ? <RiskBadge level={level} /> : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {item.source_text !== undefined ? <NeedsReviewBadge source={source} /> : null}
+          {level ? <RiskBadge level={level} /> : null}
+        </div>
       </header>
       {meta ? <div className="mt-1 text-xs text-muted-foreground">{meta}</div> : null}
       <div className="mt-3 space-y-3">
         {facts}
         {item.description ? <Labelled label={t.analysis.contractSays}>{item.description}</Labelled> : null}
-        {item.source_text !== undefined ? (
-          <SourceQuote
-            contractId={contractId}
-            source={{
-              source_text: item.source_text ?? null,
-              page_number: item.page_number ?? null,
-              source_verified: Boolean(item.source_verified),
-              unverified_fields: item.unverified_fields,
-            }}
-          />
-        ) : null}
+        {item.source_text !== undefined ? <SourceQuote contractId={contractId} source={source} /> : null}
         {item.explanation ? (
           <Labelled label={t.analysis.interpretation} tone="interpretation">
             {item.explanation}
@@ -313,6 +317,7 @@ export function DatesSection({ result, contractId }: { result?: AnalysisResult; 
               </div>
             ))}
           </dl>
+          <UnverifiedDetails fields={output.unverified_fields} />
           {output.dates.length === 0 ? (
             <Empty />
           ) : (
@@ -325,6 +330,7 @@ export function DatesSection({ result, contractId }: { result?: AnalysisResult; 
                       {item.date ? formatDate(item.date, locale) : (item.date_text ?? t.analysis.notStated)}
                     </span>
                     <span className="text-xs font-medium text-muted-foreground">{t.analysis.dateKinds[item.kind] ?? item.kind}</span>
+                    <NeedsReviewBadge source={item} />
                   </div>
                   <p className="mt-0.5 text-sm" dir="auto">{item.description}</p>
                   {item.date && item.date_text ? <p className="text-xs text-muted-foreground" dir="auto">{item.date_text}</p> : null}
@@ -361,6 +367,9 @@ export function ClausesSection({ result, contractId }: { result?: AnalysisResult
                   source_text: clause.source_text,
                   page_number: clause.page_number,
                   source_verified: clause.source_verified,
+                  unverified_fields: clause.unverified_fields,
+                  not_in_quote_fields: clause.not_in_quote_fields,
+                  review_flags: clause.review_flags,
                 }}
               />
             ))}
@@ -371,13 +380,28 @@ export function ClausesSection({ result, contractId }: { result?: AnalysisResult
   );
 }
 
-export function MissingClausesSection({ result, contractId }: { result?: AnalysisResult; contractId: string }) {
-  const { t } = useI18n();
+export function MissingClausesSection({
+  result,
+  contractId,
+  pagesWithoutText,
+}: {
+  result?: AnalysisResult;
+  contractId: string;
+  /** Pages the analysis couldn't read: a "missing" clause may be on one of them. */
+  pagesWithoutText?: number[] | null;
+}) {
+  const { t, locale } = useI18n();
   return (
     <Section module="missing_clauses" result={result}>
       {(output: MissingClausesOutput) => (
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">{t.analysis.missingIntro}</p>
+          {pagesWithoutText?.length ? (
+            <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              {interpolate(t.analysis.missingMaybeUnreadable, { pages: pageList(pagesWithoutText, locale) })}
+            </p>
+          ) : null}
           {output.missing.length === 0 ? (
             <Empty />
           ) : (

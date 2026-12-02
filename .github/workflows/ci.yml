@@ -32,6 +32,16 @@ jobs:
       - run: pytest
         env:
           TEST_DATABASE_URL: postgresql+psycopg://contracts:contracts@localhost:5432/contracts_test
+      # Free regression checks on committed synthetic fixtures (no AI calls). Replaying stored outputs
+      # tests deterministic verification only, not how a changed prompt or model would behave.
+      - name: Benchmark ground-truth selfcheck
+        run: python ../scripts/chat-eval/arabic_long/selfcheck.py
+        env:
+          PYTHONPATH: .
+      - name: Analysis regression scorer (re-grounding gates)
+        run: python ../scripts/chat-eval/arabic_long/analysis_score.py --reground --examples 0 --json analysis-score.json
+        env:
+          PYTHONPATH: .:../scripts/chat-eval/arabic_long
 
   frontend:
     runs-on: ubuntu-latest
@@ -47,4 +57,5 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm test
       - run: npm run build   # includes the TypeScript check

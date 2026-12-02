@@ -35,6 +35,7 @@ export function AnalysisPanel({ contract }: { contract: Contract }) {
             <AnalysisStatusBadge status={latest.status} />
             <span className="text-xs text-muted-foreground">{formatDateTime(latest.created_at, locale)}</span>
           </div>
+          {latest.stale ? <p className="text-xs text-amber-800">{t.analysis.staleTitle}</p> : null}
           <Button asChild className="w-full">
             <Link href={`/contracts/${contract.id}/analysis?run=${latest.id}`}>
               {t.analysis.view}

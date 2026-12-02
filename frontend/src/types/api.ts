@@ -33,6 +33,8 @@ export interface Contract {
   extracted_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Pages without readable text (scanned/image-only), never analysed. Set on single-contract responses; null in lists. */
+  pages_without_text?: number[] | null;
 }
 
 export interface ContractList {
@@ -102,6 +104,8 @@ export interface AnalysisRunSummary {
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
+  /** The contract was extracted again after this analysis read it: quotes and pages belong to the earlier text. */
+  stale: boolean;
 }
 
 export interface AnalysisResult {
@@ -114,15 +118,24 @@ export interface AnalysisResult {
 
 export interface AnalysisRun extends AnalysisRunSummary {
   results: AnalysisResult[];
+  /** Pages of the analysed text without readable text; null when unknown (stale or not started). */
+  pages_without_text: number[] | null;
 }
 
-/** Added by the server to every item that cites the contract (see grounding.py). */
+/**
+ * Added by the server to every item that cites the contract (see grounding.py). `source_verified`
+ * means the quote exists in the document, not that the item's interpretation is correct.
+ */
 export interface SourceRef {
   source_text: string | null;
   page_number: number | null;
   source_verified: boolean;
-  /** Fields whose numbers (amounts, dates, deadlines) were not found in the contract text. */
+  /** Fields with numbers (amounts, dates, deadlines, descriptions) not found anywhere in the contract. */
   unverified_fields?: string[];
+  /** Fields with numbers found in the contract but not in this item's own quote. */
+  not_in_quote_fields?: string[];
+  /** Deterministic claim/quote contradictions to review (consistency.py). */
+  review_flags?: string[];
 }
 
 export interface Finding extends SourceRef {
@@ -183,6 +196,8 @@ export interface DatesOutput {
   auto_renewal: boolean | null;
   renewal_terms: string | null;
   notice_period: string | null;
+  /** Root facts (term, notice period, renewal terms) with numbers not found in the contract. */
+  unverified_fields?: string[];
   dates: (SourceRef & { kind: string; description: string; date: string | null; date_text: string | null })[];
 }
 

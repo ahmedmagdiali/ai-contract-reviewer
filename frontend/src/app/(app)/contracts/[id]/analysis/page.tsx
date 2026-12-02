@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Info, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, History, Info, Loader2 } from "lucide-react";
 
 import { AnalysisStatusBadge } from "@/components/analysis/analysis-status-badge";
 import {
@@ -23,6 +23,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isActive, useAnalysisRun, useAnalysisRuns } from "@/features/analysis/hooks";
 import { useContract } from "@/features/contracts/hooks";
+import { PROVIDER_CHANGED_ERROR, pageList } from "@/lib/evidence";
 import { formatDateTime, formatNumber, interpolate } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
@@ -139,9 +140,29 @@ function RunView({ contract, run, history }: { contract: Contract; run: Analysis
         </div>
       </header>
 
+      {run.stale ? (
+        <Alert className="mb-4 border-amber-300 bg-amber-50 text-amber-900">
+          <History aria-hidden />
+          <AlertTitle>{t.analysis.staleTitle}</AlertTitle>
+          <AlertDescription>{t.analysis.staleBody}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {run.pages_without_text?.length ? (
+        <Alert className="mb-4 border-amber-300 bg-amber-50 text-amber-900">
+          <AlertTriangle aria-hidden />
+          <AlertDescription>
+            {interpolate(t.analysis.pagesWithoutText, { pages: pageList(run.pages_without_text, locale) })}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       <Alert className="mb-6">
         <Info aria-hidden />
-        <AlertDescription>{t.analysis.disclaimer}</AlertDescription>
+        <AlertDescription>
+          <p>{t.analysis.disclaimer}</p>
+          <p className="mt-1">{t.analysis.quoteMeaning}</p>
+        </AlertDescription>
       </Alert>
 
       {active ? (
@@ -154,7 +175,7 @@ function RunView({ contract, run, history }: { contract: Contract; run: Analysis
         <Alert variant="destructive">
           <AlertTriangle aria-hidden />
           <AlertTitle>{t.analysis.status.failed}</AlertTitle>
-          <AlertDescription>{run.error}</AlertDescription>
+          <AlertDescription>{run.error === PROVIDER_CHANGED_ERROR ? t.analysis.providerChanged : run.error}</AlertDescription>
         </Alert>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
@@ -182,7 +203,11 @@ function RunView({ contract, run, history }: { contract: Contract; run: Analysis
             <PaymentsSection result={results.payments} contractId={contract.id} />
             <DatesSection result={results.dates} contractId={contract.id} />
             <ClausesSection result={results.clauses} contractId={contract.id} />
-            <MissingClausesSection result={results.missing_clauses} contractId={contract.id} />
+            <MissingClausesSection
+              result={results.missing_clauses}
+              contractId={contract.id}
+              pagesWithoutText={run.pages_without_text}
+            />
           </div>
         </div>
       )}

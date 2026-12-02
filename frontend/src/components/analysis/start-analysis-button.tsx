@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Send, Settings, Sparkles } from "lucide-react";
+import { AlertTriangle, Send, Settings, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAiProvider, useStartAnalysis } from "@/features/analysis/hooks";
 import { describeError } from "@/lib/errors";
+import { pageList } from "@/lib/evidence";
 import { interpolate } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/provider";
 import type { Contract } from "@/types/api";
@@ -36,8 +37,9 @@ export function StartAnalysisButton({
   label: string;
   variant?: "default" | "outline";
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
+  const unreadable = contract.pages_without_text ?? [];
   const provider = useAiProvider();
   const start = useStartAnalysis(contract.id);
 
@@ -63,6 +65,12 @@ export function StartAnalysisButton({
                 {provider.data.mode === "system" ? t.analysis.consentSystemNote : t.analysis.consentOwnNote}
               </AlertDialogDescription>
             </AlertDialogHeader>
+            {unreadable.length ? (
+              <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                {interpolate(t.analysis.consentPagesWithoutText, { pages: pageList(unreadable, locale) })}
+              </p>
+            ) : null}
             <p className="text-xs text-muted-foreground">{t.analysis.disclaimer}</p>
             <AlertDialogFooter>
               <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
