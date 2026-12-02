@@ -85,6 +85,59 @@ def test_mark_beside_a_glyph_is_not_merged_into_it():
     assert normalize_text(rtl.rtl_line_text(chars)) == "يُخر"
 
 
+def test_placeholder_space_of_a_letter_with_a_mark_is_not_a_word_break():
+    # Glyph data from a Chrome-printed contract ("ويُسدد"): the "يُ" glyph is written as a space with
+    # the glyph's width, then the mark and the letter at zero width on its left edge.
+    chars = [("،", 230.84, 234.03), (" ", 228.06, 230.84), ("و", 223.74, 228.06), (" ", 221.52, 223.74), ("ُ", 221.52, 221.52),
+             ("ي", 221.52, 221.52), ("س", 216.0, 221.31), ("د", 212.62, 215.99), ("د", 209.25, 212.62)]
+    assert normalize_text(rtl.rtl_line_text(chars)) == "، ويُسدد"
+
+
+def test_two_placeholder_spaces_around_a_letter_with_shadda():
+    # "المزوّد" as Chrome writes it: two narrow spaces around the zero-width "وّ" (ordinary spaces in
+    # the line are 2.78 pt wide).
+    chars = [("ا", 373.94, 376.01), ("ل", 371.87, 373.94), ("م", 367.93, 371.87), ("ز", 363.04, 367.93),
+             (" ", 360.61, 363.04), ("ّ", 360.61, 360.61), ("و", 360.61, 360.61), (" ", 358.72, 360.61),
+             ("د", 355.35, 358.72), (" ", 352.57, 355.35), ("ع", 348.0, 352.57), ("ن", 344.0, 348.0)]
+    assert normalize_text(rtl.rtl_line_text(chars)) == "المزوّد عن"
+
+
+def test_real_space_after_a_word_final_letter_with_mark_is_kept():
+    # "عليُ ثم": the real space touches the zero-width "يُ" but has the ordinary width.
+    chars = [("ع", 380.0, 385.0), ("ل", 377.0, 380.0), (" ", 374.78, 377.0), ("ُ", 374.78, 374.78), ("ي", 374.78, 374.78),
+             (" ", 372.0, 374.78), ("ث", 367.0, 372.0), ("م", 363.0, 367.0), (" ", 360.22, 363.0), ("و", 356.0, 360.22)]
+    assert normalize_text(rtl.rtl_line_text(chars)) == "عليُ ثم و"
+
+
+def test_placeholder_space_before_a_letter_with_shadda_on_a_wide_letter():
+    # "يقدّم": the placeholder (2.58 pt) is almost as wide as an ordinary space (2.78 pt); the
+    # zero-width "دّ" sits on its left edge and doesn't belong to the next glyph.
+    chars = [("ي", 541.78, 544.22), ("ق", 539.16, 541.79), (" ", 536.58, 539.16), ("ّ", 536.58, 536.58),
+             ("د", 536.58, 536.58), ("م", 532.41, 535.79), (" ", 528.76, 531.53), ("ع", 524.0, 528.76)]
+    assert normalize_text(rtl.rtl_line_text(chars)) == "يقدّم ع"
+
+
+def test_space_before_lam_alef_stays_a_word_break():
+    # "و لا": the zero-width alef belongs to the lam glyph that follows (exact edge match).
+    chars = [("و", 181.71, 186.0), (" ", 178.93, 181.71), ("ا", 178.93, 178.93), ("ل", 173.49, 178.93), (" ", 169.84, 172.62), ("ي", 167.4, 169.84)]
+    assert normalize_text(rtl.rtl_line_text(chars)) == "و لا ي"
+
+
+def test_lam_alef_written_alef_first_with_tanween():
+    # "تنازلاً": a wide alef glyph, then the lam at zero width 0.11 pt off its left edge.
+    chars = [("ت", 373.03, 375.47), ("ن", 370.59, 373.03), ("ا", 368.3, 370.59), ("ز", 363.41, 368.3), ("ً", 363.41, 363.41),
+             ("ا", 357.97, 363.41), ("ل", 357.86, 357.86), (" ", 355.03, 357.81), ("ع", 349.77, 355.03)]
+    assert normalize_text(rtl.rtl_line_text(chars)) == "تنازلاً ع"
+
+
+def test_real_spaces_are_kept():
+    # A space followed by an ordinary letter, and a space that only owns a mark, stay word breaks.
+    words = [("و", 223.74, 228.06), (" ", 221.52, 223.74), ("ي", 216.0, 221.52), ("د", 212.62, 216.0)]
+    assert rtl.rtl_line_text(words) == "و يد"
+    mark_only = [("و", 223.74, 228.06), (" ", 221.52, 223.74), ("ُ", 221.52, 221.52), ("ي", 216.0, 221.31)]
+    assert " " in rtl.rtl_line_text(mark_only)
+
+
 def test_mirrored_brackets_are_repaired():
     assert rtl.fix_mirrored_brackets(")30( يوما") == "(30) يوما"
     assert rtl.fix_mirrored_brackets("(30) يوما") == "(30) يوما"
