@@ -8,7 +8,7 @@ Its "analysis" is not meaningful and it is refused in production.
 import re
 
 from app.schemas import analysis_outputs as out
-from app.services.ai.provider import Generation, T
+from app.services.ai.provider import Generation, GenerationOptions, T
 
 _PAGE_MARKER = re.compile(r"\[\[Page (\d+)\]\]\n(.*?)(?=\n\n\[\[Page \d+\]\]|\n</contract>)", re.S)
 _SENTENCE = re.compile(r"[^.!?؟\n]{12,300}[.!?؟]?")
@@ -19,7 +19,9 @@ class FakeProvider:
         self.unverifiable_quote = unverifiable_quote
         self.calls: list[str] = []
 
-    def generate(self, *, system: str, user: str, schema: type[T]) -> Generation[T]:
+    def generate(
+        self, *, system: str, user: str, schema: type[T], options: GenerationOptions | None = None
+    ) -> Generation[T]:
         self.calls.append(schema.__name__)
         sentences = [
             (int(number), match.group(0).strip())
@@ -30,7 +32,7 @@ class FakeProvider:
         def pick(index: int) -> tuple[int, str]:
             return sentences[index % len(sentences)]
 
-        builder = _BUILDERS.get(schema)
+        builder = _builders().get(schema)
         if builder is None:
             # Only the connection probe uses other schemas.
             return Generation(output=schema.model_validate({"status": "ok"}), input_tokens=1, output_tokens=1)
@@ -117,6 +119,24 @@ def _missing(pick, _):
     return out.MissingClausesOutput(
         missing=[out.MissingClause(clause="Limitation of liability", why_it_matters="Sample.", risk_level="high", suggested_action="Sample.")]
     )
+
+
+def _chat(pick, _):
+    from app.schemas.chat import ChatAnswer, Citation
+
+    page, quote = pick(0)
+    return ChatAnswer(
+        kind="contract",
+        answer="Sample answer from the development provider.",
+        contract_status="answered",
+        citations=[Citation(source_text=quote, page_number=page)],
+    )
+
+
+def _builders():
+    from app.schemas.chat import ChatAnswer
+
+    return {**_BUILDERS, ChatAnswer: _chat}
 
 
 _BUILDERS = {

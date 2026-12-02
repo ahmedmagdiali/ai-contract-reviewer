@@ -68,10 +68,22 @@ def resolve_provider_config(settings: Settings, user_settings: UserAiSettings | 
     )
 
 
-def build_provider(config: ProviderConfig, settings: Settings) -> AIProvider:
+def build_provider(
+    config: ProviderConfig,
+    settings: Settings,
+    *,
+    timeout_seconds: float | None = None,
+    max_retries: int = 2,
+    output_attempts: int = 2,
+) -> AIProvider:
     if config.fake:
         return FakeProvider()
-    return OpenAICompatibleProvider(config, timeout_seconds=settings.ai_request_timeout_seconds)
+    return OpenAICompatibleProvider(
+        config,
+        timeout_seconds=timeout_seconds or settings.ai_request_timeout_seconds,
+        max_retries=max_retries,
+        output_attempts=output_attempts,
+    )
 
 
 def _label(name: str, base_url: str | None) -> str:

@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Download, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { AnalysisPanel } from "@/components/analysis/analysis-panel";
+import { ChatPanel } from "@/components/chat/chat-panel";
 import { ContractStatusBadge } from "@/components/contracts/contract-status-badge";
 import { usePageCountLabel } from "@/components/contracts/contracts-table";
 import { DeleteContractButton } from "@/components/contracts/delete-contract-button";
@@ -127,6 +128,7 @@ function LoadedContract({ contract }: { contract: Contract }) {
 
         <aside className="space-y-6">
           <AnalysisPanel contract={contract} />
+          <ChatPanel contract={contract} />
 
           <section className="rounded-xl border bg-card p-5">
             <h2 className="text-sm font-semibold">{t.contract.details}</h2>

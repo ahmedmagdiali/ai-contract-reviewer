@@ -37,6 +37,20 @@ class AnalysisRepository:
             ).all()
         )
 
+    def latest_finished_for_contract(self, contract_id: uuid.UUID, owner_id: uuid.UUID) -> AnalysisRun | None:
+        """Newest run that produced results (completed or partial), with its results."""
+        return self.db.scalar(
+            select(AnalysisRun)
+            .where(
+                AnalysisRun.contract_id == contract_id,
+                AnalysisRun.owner_id == owner_id,
+                AnalysisRun.status.in_((AnalysisStatus.COMPLETED, AnalysisStatus.PARTIAL)),
+            )
+            .order_by(AnalysisRun.created_at.desc())
+            .limit(1)
+            .options(selectinload(AnalysisRun.results))
+        )
+
     def has_active_run(self, contract_id: uuid.UUID) -> bool:
         return (
             self.db.scalar(

@@ -61,7 +61,7 @@ def migrated_database() -> Iterator[None]:
 def clean_state() -> Iterator[None]:
     yield
     with get_engine().begin() as connection:
-        connection.execute(text("TRUNCATE analysis_results, analysis_runs, user_ai_settings, login_codes, contract_pages, contracts, user_sessions, users CASCADE"))
+        connection.execute(text("TRUNCATE chat_messages, chat_conversations, analysis_results, analysis_runs, user_ai_settings, login_codes, contract_pages, contracts, user_sessions, users CASCADE"))
     get_auth_rate_limiters.cache_clear()
     get_ai_test_limiter.cache_clear()
     outbox.clear()

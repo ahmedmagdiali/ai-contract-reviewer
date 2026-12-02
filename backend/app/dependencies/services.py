@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.models.user import User
 from app.services.analysis import AiSettingsService, AnalysisService
 from app.services.auth import AuthRateLimiters, AuthService
+from app.services.chat import ChatService
 from app.services.contracts import ContractService
 from app.services.email.sender import EmailSender, get_email_sender
 from app.services.rate_limiter import RateLimiter
@@ -61,6 +62,11 @@ def get_ai_settings_service(
     return AiSettingsService(db, settings, test_limiter)
 
 
+def get_chat_service(db: DbSession, settings: AppSettings) -> ChatService:
+    return ChatService(db, settings)
+
+
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
 AiSettingsServiceDep = Annotated[AiSettingsService, Depends(get_ai_settings_service)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]

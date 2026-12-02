@@ -39,7 +39,9 @@ class AnalysisService:
             config = resolve_provider_config(self.settings, user_settings)
         except AppError as exc:
             return AiProviderInfo(available=False, mode=mode, label=None, model=None, reason=exc.message)
-        return AiProviderInfo(available=True, mode=mode, label=config.label, model=config.model)
+        # New chats on the default provider may use a different model (AI_CHAT_MODEL).
+        chat_model = self.settings.ai_chat_model if config.mode == "system" and not config.fake and self.settings.ai_chat_model else config.model
+        return AiProviderInfo(available=True, mode=mode, label=config.label, model=config.model, chat_model=chat_model)
 
     def start(self, owner: User, contract_id: uuid.UUID, *, consent: bool) -> AnalysisRun:
         contract = self.contracts.get_for_owner(contract_id, owner.id)

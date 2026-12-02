@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.services.ai.pricing import ModelPrice
+
 
 _DEV_SECRET_KEY = "development-only-secret-key-do-not-use-in-production"
 
@@ -88,6 +90,35 @@ class Settings(BaseSettings):
     # A queued run older than this means no worker is processing jobs (see /api/health/queue).
     ai_queue_stall_seconds: int = 10 * 60
     worker_poll_seconds: float = 2.0
+
+    # Contract chat
+    chat_max_message_chars: int = 2000
+    chat_max_user_messages_per_conversation: int = 50
+    chat_max_conversations_per_contract: int = 20
+    chat_max_user_messages_per_hour: int = 30
+    chat_max_messages_per_contract_per_day: int = 100
+    # Server-wide daily cap on chat answers billed to the default provider (cost ceiling).
+    chat_system_max_messages_per_day: int = 1000
+    # Contract text sent per question; longer contracts are narrowed to the most relevant pages.
+    chat_context_max_chars: int = 60_000
+    # Conversation memory per question: recent turns, trimmed oldest-first to the character budget.
+    chat_history_max_messages: int = 12
+    chat_history_max_chars: int = 12_000
+    chat_request_timeout_seconds: int = 90
+    # Model used for new chats on the default provider (empty: AI_MODEL). Existing chats keep the
+    # model they were started with, which is the one named in the consent dialog.
+    ai_chat_model: str = ""
+    # Reasoning effort for chat answers, and for whole-contract reviews (empty: model default).
+    # Sent to the OpenAI API only; values a model refuses are replaced by an equivalent or dropped.
+    ai_chat_reasoning_effort: str = "low"
+    ai_chat_reasoning_effort_complex: str = "low"
+    # Output ceiling per answer, reasoning included (0: no limit). A runaway-cost guard, not a
+    # length target: answer length is set by the prompt.
+    ai_chat_max_output_tokens: int = 8000
+    # Stream answers from the provider as they are generated (false: one request, sent at the end).
+    ai_chat_streaming: bool = True
+    # USD per 1M tokens, merged over app/services/ai/pricing.py defaults (JSON object).
+    ai_model_prices: dict[str, ModelPrice] = Field(default_factory=dict)
 
     # File storage
     storage_dir: Path = Path("./storage")

@@ -16,6 +16,11 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  experimental: {
+    // The dev proxy for /api otherwise drops requests after ~30 s; chat answers can take up to the
+    // API's 90 s AI timeout. (Production routes /api through Caddy and doesn't use this proxy.)
+    proxyTimeout: 150_000,
+  },
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${backendUrl}/api/:path*` }];
   },

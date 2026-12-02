@@ -182,7 +182,7 @@ def test_own_openai_key_is_encrypted_and_never_returned(authed_client):
     assert "sk-proj" not in stored
 
     info = authed_client.get("/api/ai/provider").json()
-    assert info == {"available": True, "mode": "openai", "label": "OpenAI (your API key)", "model": "gpt-test", "reason": None}
+    assert info == {"available": True, "mode": "openai", "label": "OpenAI (your API key)", "model": "gpt-test", "chat_model": "gpt-test", "reason": None}
 
     # Saving again without a key keeps the stored one.
     assert put_settings(authed_client, mode="openai", model="gpt-other").json()["has_api_key"] is True

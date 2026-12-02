@@ -84,6 +84,8 @@ export interface AiProviderInfo {
   mode: AiProviderMode;
   label: string | null;
   model: string | null;
+  /** Model a new chat would use (may differ from the analysis model). */
+  chat_model: string | null;
   reason: string | null;
 }
 
@@ -211,4 +213,47 @@ export interface AiTestResult {
   label: string | null;
   model: string | null;
   message: string | null;
+}
+
+// Contract chat ---------------------------------------------------------------------------------
+
+export type ChatEvidence = "supported" | "unsupported" | "not_stated" | "uncertain" | "conversational" | "general";
+export type ChatAnswerKind = "conversational" | "general" | "contract" | "mixed";
+
+export interface ChatAnswerData {
+  /** Absent on replies stored before answer kinds existed (treated as contract answers). */
+  kind?: ChatAnswerKind;
+  answer_status: "answered" | "partially_answered" | "not_stated" | "uncertain" | null;
+  evidence: ChatEvidence;
+  citations: SourceRef[];
+  unverified_numbers: string[];
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  status: "pending" | "completed" | "failed";
+  content: string;
+  answer: ChatAnswerData | null;
+  error: string | null;
+  created_at: string;
+}
+
+export interface ChatConversation {
+  id: string;
+  contract_id: string;
+  title: string;
+  provider_label: string;
+  model: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatConversationDetail extends ChatConversation {
+  messages: ChatMessage[];
+}
+
+export interface SendMessageResponse {
+  user_message: ChatMessage;
+  assistant_message: ChatMessage;
 }

@@ -15,6 +15,8 @@ class AiProviderInfo(BaseModel):
     mode: AiProviderMode
     label: str | None
     model: str | None
+    # Model a new chat would use (named in the chat consent dialog).
+    chat_model: str | None = None
     reason: str | None = None
 
 
