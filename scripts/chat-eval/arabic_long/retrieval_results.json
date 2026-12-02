@@ -1,0 +1,248 @@
+{
+ "final-A0-main": {
+  "all_contracts": "93% (315/340)",
+  "long_contracts (24/48 pages)": "89% (205/230)",
+  "long: critical facts": "92% (167/182)",
+  "long: cross-page facts": "77% (23/30)",
+  "long: mean context chars": 58816,
+  "long by length": {
+   "24": "96% (110/115)",
+   "48": "83% (95/115)"
+  },
+  "long by position": {
+   "end": "87% (59/68)",
+   "middle": "85% (62/73)",
+   "start": "94% (84/89)"
+  },
+  "long by case type": {
+   "category_review": "82% (28/34)",
+   "conflict": "58% (7/12)",
+   "direct": "87% (61/70)",
+   "injection": "50% (1/2)",
+   "presence": "67% (8/12)",
+   "review": "100% (100/100)"
+  },
+  "long by category": {
+   "confidentiality": "100% (6/6)",
+   "conflict": "57% (8/14)",
+   "disputes": "50% (2/4)",
+   "duration": "100% (6/6)",
+   "exception": "100% (4/4)",
+   "force_majeure": "67% (8/12)",
+   "indemnification": "81% (21/26)",
+   "late_payment": "96% (25/26)",
+   "liability": "100% (22/22)",
+   "payment": "93% (26/28)",
+   "renewal": "94% (45/48)",
+   "termination": "94% (32/34)"
+  },
+  "long by analysis page": {
+   "False": "100% (1/1)",
+   "True": "89% (204/229)"
+  }
+ },
+ "final-A-main": {
+  "all_contracts": "100% (339/340)",
+  "long_contracts (24/48 pages)": "100% (229/230)",
+  "long: critical facts": "99% (181/182)",
+  "long: cross-page facts": "100% (30/30)",
+  "long: mean context chars": 58629,
+  "long by length": {
+   "24": "100% (115/115)",
+   "48": "99% (114/115)"
+  },
+  "long by position": {
+   "end": "100% (68/68)",
+   "middle": "99% (72/73)",
+   "start": "100% (89/89)"
+  },
+  "long by case type": {
+   "category_review": "100% (34/34)",
+   "conflict": "100% (12/12)",
+   "direct": "100% (70/70)",
+   "injection": "50% (1/2)",
+   "presence": "100% (12/12)",
+   "review": "100% (100/100)"
+  },
+  "long by category": {
+   "confidentiality": "100% (6/6)",
+   "conflict": "100% (14/14)",
+   "disputes": "100% (4/4)",
+   "duration": "100% (6/6)",
+   "exception": "100% (4/4)",
+   "force_majeure": "100% (12/12)",
+   "indemnification": "100% (26/26)",
+   "late_payment": "100% (26/26)",
+   "liability": "100% (22/22)",
+   "payment": "96% (27/28)",
+   "renewal": "100% (48/48)",
+   "termination": "100% (34/34)"
+  },
+  "long by analysis page": {
+   "False": "100% (1/1)",
+   "True": "100% (228/229)"
+  }
+ },
+ "final-A0-main-noanalysis": {
+  "all_contracts": "78% (264/340)",
+  "long_contracts (24/48 pages)": "67% (154/230)",
+  "long: critical facts": "64% (116/182)",
+  "long: cross-page facts": "57% (17/30)",
+  "long: mean context chars": 58931,
+  "long by length": {
+   "24": "74% (85/115)",
+   "48": "60% (69/115)"
+  },
+  "long by position": {
+   "end": "37% (25/68)",
+   "middle": "63% (46/73)",
+   "start": "93% (83/89)"
+  },
+  "long by case type": {
+   "category_review": "68% (23/34)",
+   "conflict": "58% (7/12)",
+   "direct": "87% (61/70)",
+   "injection": "50% (1/2)",
+   "presence": "67% (8/12)",
+   "review": "54% (54/100)"
+  },
+  "long by category": {
+   "confidentiality": "100% (6/6)",
+   "conflict": "50% (7/14)",
+   "disputes": "50% (2/4)",
+   "duration": "100% (6/6)",
+   "exception": "100% (4/4)",
+   "force_majeure": "67% (8/12)",
+   "indemnification": "54% (14/26)",
+   "late_payment": "85% (22/26)",
+   "liability": "73% (16/22)",
+   "payment": "43% (12/28)",
+   "renewal": "75% (36/48)",
+   "termination": "62% (21/34)"
+  },
+  "long by analysis page": {
+   "False": "67% (154/230)"
+  }
+ },
+ "final-A-main-noanalysis": {
+  "all_contracts": "99% (337/340)",
+  "long_contracts (24/48 pages)": "99% (227/230)",
+  "long: critical facts": "98% (179/182)",
+  "long: cross-page facts": "100% (30/30)",
+  "long: mean context chars": 58626,
+  "long by length": {
+   "24": "100% (115/115)",
+   "48": "97% (112/115)"
+  },
+  "long by position": {
+   "end": "99% (67/68)",
+   "middle": "97% (71/73)",
+   "start": "100% (89/89)"
+  },
+  "long by case type": {
+   "category_review": "100% (34/34)",
+   "conflict": "100% (12/12)",
+   "direct": "100% (70/70)",
+   "injection": "50% (1/2)",
+   "presence": "100% (12/12)",
+   "review": "98% (98/100)"
+  },
+  "long by category": {
+   "confidentiality": "100% (6/6)",
+   "conflict": "100% (14/14)",
+   "disputes": "100% (4/4)",
+   "duration": "100% (6/6)",
+   "exception": "100% (4/4)",
+   "force_majeure": "100% (12/12)",
+   "indemnification": "96% (25/26)",
+   "late_payment": "100% (26/26)",
+   "liability": "100% (22/22)",
+   "payment": "96% (27/28)",
+   "renewal": "100% (48/48)",
+   "termination": "97% (33/34)"
+  },
+  "long by analysis page": {
+   "False": "99% (227/230)"
+  }
+ },
+ "final-A0-holdout-noanalysis": {
+  "all_contracts": "67% (77/115)",
+  "long_contracts (24/48 pages)": "67% (77/115)",
+  "long: critical facts": "64% (58/90)",
+  "long: cross-page facts": "71% (10/14)",
+  "long: mean context chars": 58740,
+  "long by length": {
+   "24": "81% (46/57)",
+   "48": "53% (31/58)"
+  },
+  "long by position": {
+   "end": "47% (15/32)",
+   "middle": "66% (25/38)",
+   "start": "82% (37/45)"
+  },
+  "long by case type": {
+   "category_review": "81% (13/16)",
+   "conflict": "75% (6/8)",
+   "direct": "79% (27/34)",
+   "presence": "71% (5/7)",
+   "review": "52% (26/50)"
+  },
+  "long by category": {
+   "confidentiality": "100% (2/2)",
+   "conflict": "75% (6/8)",
+   "disputes": "0% (0/2)",
+   "duration": "100% (4/4)",
+   "exception": "50% (1/2)",
+   "force_majeure": "71% (5/7)",
+   "indemnification": "57% (8/14)",
+   "late_payment": "64% (9/14)",
+   "liability": "33% (4/12)",
+   "payment": "75% (9/12)",
+   "renewal": "82% (18/22)",
+   "termination": "69% (11/16)"
+  },
+  "long by analysis page": {
+   "False": "67% (77/115)"
+  }
+ },
+ "final-A-holdout-noanalysis": {
+  "all_contracts": "97% (112/115)",
+  "long_contracts (24/48 pages)": "97% (112/115)",
+  "long: critical facts": "97% (87/90)",
+  "long: cross-page facts": "93% (13/14)",
+  "long: mean context chars": 58526,
+  "long by length": {
+   "24": "98% (56/57)",
+   "48": "97% (56/58)"
+  },
+  "long by position": {
+   "end": "100% (32/32)",
+   "middle": "100% (38/38)",
+   "start": "93% (42/45)"
+  },
+  "long by case type": {
+   "category_review": "100% (16/16)",
+   "conflict": "88% (7/8)",
+   "direct": "100% (34/34)",
+   "presence": "100% (7/7)",
+   "review": "96% (48/50)"
+  },
+  "long by category": {
+   "confidentiality": "100% (2/2)",
+   "conflict": "88% (7/8)",
+   "disputes": "100% (2/2)",
+   "duration": "100% (4/4)",
+   "exception": "100% (2/2)",
+   "force_majeure": "100% (7/7)",
+   "indemnification": "86% (12/14)",
+   "late_payment": "100% (14/14)",
+   "liability": "100% (12/12)",
+   "payment": "100% (12/12)",
+   "renewal": "100% (22/22)",
+   "termination": "100% (16/16)"
+  },
+  "long by analysis page": {
+   "False": "97% (112/115)"
+  }
+ }
+}

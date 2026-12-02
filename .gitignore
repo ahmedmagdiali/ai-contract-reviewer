@@ -26,3 +26,8 @@ next-env.d.ts
 .DS_Store
 .idea/
 .vscode/
+
+# Long-Arabic benchmark: local database state, uploaded copies and raw run output
+scripts/chat-eval/arabic_long/.bench-state.json
+scripts/chat-eval/arabic_long/.bench-storage/
+scripts/chat-eval/arabic_long/results/

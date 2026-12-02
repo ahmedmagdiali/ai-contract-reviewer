@@ -1,0 +1,57 @@
+{
+ "synthetic": true,
+ "model": "gpt-5-mini",
+ "status": "failed",
+ "note": "Model-generated analysis of a synthetic contract (input to retrieval strategies, not ground truth).",
+ "results": {
+  "clauses": {
+   "module_version": 1,
+   "status": "failed",
+   "output": null,
+   "input_tokens": null,
+   "output_tokens": null
+  },
+  "dates": {
+   "module_version": 1,
+   "status": "failed",
+   "output": null,
+   "input_tokens": null,
+   "output_tokens": null
+  },
+  "missing_clauses": {
+   "module_version": 1,
+   "status": "failed",
+   "output": null,
+   "input_tokens": null,
+   "output_tokens": null
+  },
+  "obligations": {
+   "module_version": 1,
+   "status": "failed",
+   "output": null,
+   "input_tokens": null,
+   "output_tokens": null
+  },
+  "payments": {
+   "module_version": 1,
+   "status": "failed",
+   "output": null,
+   "input_tokens": null,
+   "output_tokens": null
+  },
+  "risks": {
+   "module_version": 1,
+   "status": "failed",
+   "output": null,
+   "input_tokens": null,
+   "output_tokens": null
+  },
+  "summary": {
+   "module_version": 1,
+   "status": "failed",
+   "output": null,
+   "input_tokens": null,
+   "output_tokens": null
+  }
+ }
+}
