@@ -21,8 +21,8 @@ Delivered together with the Phase 3 modules:
 
 
 - `services/ai`: `AIProvider` protocol, OpenAI implementation, fake provider for tests,
-  provider settings (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, `AI_BASE_URL`)
-- `analysis_runs` + `analysis_findings` tables (versioned by module and prompt version)
+  provider settings (`AI_SYSTEM_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`)
+- `analysis_runs` + `analysis_results` tables (results versioned by module)
 - Background worker container that claims jobs from PostgreSQL (`FOR UPDATE SKIP LOCKED`)
 - Explicit consent dialog naming the provider before any contract is sent
 - Modules: **Contract Summary**, **Risk Detection**, with grounding verification
@@ -31,9 +31,9 @@ Delivered together with the Phase 3 modules:
 ## Phase 3 — Analysis modules ✅ (highlighting still open)
 
 - Clause Extraction, Obligations, Payment Terms & Penalties, Important Dates & Renewal,
-  Missing Clauses (with contract-type checklists)
+  Missing Clauses (judged by the model for the contract type; no fixed checklists)
 - Dedicated sections in the results view for obligations, dates and financial commitments
-- Highlighting cited text on the rendered page (PyMuPDF `search_for` → bounding boxes)
+- Highlighting cited text on the rendered page (PyMuPDF `search_for` → bounding boxes): **not built**
 - History of analyses per contract
 
 ## Phase 4 — Ask Your Contract ✅
@@ -48,19 +48,33 @@ Delivered together with the Phase 3 modules:
   contracts. See [CHAT_MODEL_EVALUATION.md](CHAT_MODEL_EVALUATION.md)
 
 **Chat follow-ups** (measured need, not yet built):
-- Long-contract reviews read page openings where no analysis exists. Retrieve whole clauses
-  instead (paragraph-level selection), or offer to run an analysis first
-- gpt-6-luna misses the auto-renewal notice in Arabic long-contract reviews. Track it with the
-  evaluation set and re-check when models change
+- Long-contract reviews: paragraph-level selection is built and evaluated retrieval-only
+  (`contract_chat/paragraphs.py`, not wired in); a model A/B is pending
+  (scripts/chat-eval/RAG_CONTEXT_OPTIMIZATION_AUDIT.md)
+- gpt-6-luna's 90-day non-renewal omission in broad reviews is mostly fixed by the prompt rule
+  that keeps mechanisms apart: 31/31 broad reviews, 6/7 on the legacy contract
+  (scripts/chat-eval/FINAL_ARABIC_MODEL_EVALUATION.md). Keep it as a regression gate
 - Optional `prompt_cache_key` per contract (OpenAI) to cache the first message of a chat
 - A usage view for operators (the data is in `chat_messages`; see DEPLOYMENT.md)
 
-## Phase 5 — Hardening and growth
+## Phase 5 — Reliability, hardening and growth
+
+Phase 5 is now planned in [PHASE_5_IMPLEMENTATION_PLAN.md](PHASE_5_IMPLEMENTATION_PLAN.md) and
+[PRODUCT_EXPANSION_ROADMAP.md](PRODUCT_EXPANSION_ROADMAP.md). Phase 5A (Dec 2026) is done; see
+[PHASE_5A_IMPLEMENTATION_REPORT.md](PHASE_5A_IMPLEMENTATION_REPORT.md). It delivered:
+- honest evidence labels;
+- quote-scoped numeric checks;
+- analysis consent pinning;
+- stale-analysis and unreadable-page notices;
+- limits on re-extraction and page rendering;
+- a free analysis regression scorer.
+
+Earlier hardening items still open:
 
 - OCR for scanned PDFs (Tesseract, Arabic + English), optional
 - Durable email delivery (retry through the job table) and delivery monitoring
 - Optional passkeys (WebAuthn) as a second sign-in method
 - Account deletion and data export
-- Audit log of AI submissions; per-user rate limits for analysis
+- Audit log of AI submissions (per-user analysis limits already exist: `AI_MAX_RUNS_PER_USER_PER_DAY`)
 - Optional S3-compatible storage backend (the `DocumentStorage` protocol already exists)
 - E2E tests (Playwright) in CI

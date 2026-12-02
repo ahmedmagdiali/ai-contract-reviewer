@@ -5,6 +5,21 @@ retrieval work, at HEAD `fa1e9dd` plus local changes. This was an investigation 
 application code, prompt, schema, migration, model setting or dependency was changed, and no
 paid AI request was made.*
 
+> **Implementation status (2 December 2026, Phase 5A).** The findings below are kept as written. What
+> changed is in [PHASE_5A_IMPLEMENTATION_REPORT.md](PHASE_5A_IMPLEMENTATION_REPORT.md).
+>
+> | Finding | Status |
+> | --- | --- |
+> | AR-01 verified quote ≠ correct claim | **Partly fixed.** UI says "Quote found on page N", explains once that this doesn't confirm the interpretation, and shows "Needs review" on items with warnings; chat badges no longer say "supported". One deterministic contradiction rule (unlimited claim vs capped quote). General entailment is **not** checked |
+> | AR-02 numeric grounding | **Fixed for the listed fields, with known limits.** Quote-scoped checks (`not_in_quote_fields`), document-level `unverified_fields`, descriptions, obligations, clause summaries and the root date facts covered; references, number words and month names handled. A number present in the quote still doesn't prove it belongs to the right mechanism |
+> | AR-03 ellipsis stitching | **Fixed.** Fragments must be ≥ 12 characters and come from one clause (segment boundaries), or be ≤ 300 characters apart on pages without headings |
+> | AR-04 analysis consent | **Partly fixed.** Runs are refused when mode, label (host:port) or model change. Path-only endpoint changes on the same host are not detected without a schema change (strict xfail test) |
+> | AR-09 pages without text | **Partly fixed.** Disclosed in the API, the consent dialog, the results and beside missing clauses. The model isn't told (prompt change deferred); no OCR |
+> | AR-10 stale analyses | **Fixed.** `stale` flag based on when the run read the text; banner in the UI; chat's analysis map uses the same rule |
+> | AR-13 regression suite | **Fixed for analysis replay.** `analysis_score.py` with gates, in CI |
+> | AR-14 documentation drift | **Fixed** in the living docs; historical reports carry dated notes |
+> | AR-05–08, 11, 12, 15, 16 | Open (Phase 5B or later) |
+
 **Evidence labels**
 - **VERIFIED:** read in the code, with a file and line reference.
 - **MEASURED:** observed in a run or a local script; the method is given.

@@ -58,10 +58,12 @@ All settings are environment variables (see `.env.example`; full list in
 | `CHAT_SYSTEM_MAX_MESSAGES_PER_DAY` | `1000` | Server-wide daily cap on chat answers billed to `OPENAI_API_KEY` (≈ $1–10/day at most) |
 | `CHAT_CONTEXT_MAX_CHARS` / `CHAT_REQUEST_TIMEOUT_SECONDS` | `60000` / `90` | Contract text per question; AI timeout per answer (also the limit on a streamed answer's total time) |
 | `AI_CHAT_MODEL` | — (= `AI_MODEL`) | Model for **new** chats on the default provider. Existing chats keep the model named in their consent. See [CHAT_MODEL_EVALUATION.md](CHAT_MODEL_EVALUATION.md) |
-| `AI_CHAT_REASONING_EFFORT` / `AI_CHAT_REASONING_EFFORT_COMPLEX` | `low` / `medium` | Reasoning for ordinary answers / whole-contract reviews. Sent to the OpenAI API only; a value a model refuses is replaced by its equivalent (`minimal`↔`none`) or dropped. Empty = model default |
+| `AI_CHAT_REASONING_EFFORT` / `AI_CHAT_REASONING_EFFORT_COMPLEX` | `low` / `low` | Reasoning for ordinary answers / whole-contract reviews. Sent to the OpenAI API only; a value a model refuses is replaced by its equivalent (`minimal`↔`none`) or dropped. Empty = model default |
 | `AI_CHAT_MAX_OUTPUT_TOKENS` | `8000` | Output ceiling per chat answer, reasoning included (cost guard, not a length target). `0` = none |
 | `AI_CHAT_STREAMING` | `true` | Stream answers from the provider. `false` = one request; the UI then shows the answer when complete |
 | `AI_MODEL_PRICES` | built-in list | JSON prices (USD per 1M tokens: `input`, `cached_input`, `output`) for the per-message cost estimate, merged over `backend/app/services/ai/pricing.py`. **Update when the provider changes prices**; unknown models get no estimate |
+| `REEXTRACT_MAX_PER_HOUR` / `PAGE_IMAGES_MAX_PER_MINUTE` | `10` / `120` | Per-user limits on re-extraction and page images (per API process, in memory) |
+| `MAX_CONCURRENT_REEXTRACTIONS` / `MAX_CONCURRENT_PAGE_RENDERS` | `2` / `4` | Per-process caps; over a cap the request gets 429 `server_busy` instead of waiting for a worker thread |
 | `AI_ALLOW_PRIVATE_ENDPOINTS` | `false` in production | Allow users' custom endpoints on private/local addresses (trusted installs only) |
 | `LOG_LEVEL` | `INFO` | |
 

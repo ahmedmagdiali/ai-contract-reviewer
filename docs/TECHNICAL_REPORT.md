@@ -3,6 +3,15 @@
 *Status as of 29 November 2026, commit `fa1e9dd`. This report covers the whole project to date.
 Detailed evidence for every security and reliability finding is in [AUDIT.md](AUDIT.md).*
 
+> **Status note (2 December 2026).** This report is kept as written on 29 November. Since then:
+> - **Tests and migrations:** the backend suite has 345 passing tests (+9 live-AI tests skipped,
+>   1 expected failure documenting a known limit), and there are 5 migrations.
+> - **Chat:** chat, its Arabic long-contract evaluation (FINAL_ARABIC_MODEL_EVALUATION.md) and the
+>   Phase 5A reliability changes (PHASE_5A_IMPLEMENTATION_REPORT.md) were added.
+> - **Analysis cost:** the section 6 prompt-caching suggestion is still not implemented (P5-10).
+> - **"Verified":** where this report says a quote was "verified", read "found in the document".
+>   It never meant the finding was correct.
+
 ## 1. Summary
 
 AI Contract Reviewer is a self-hostable, open-source web application. A user uploads a PDF or

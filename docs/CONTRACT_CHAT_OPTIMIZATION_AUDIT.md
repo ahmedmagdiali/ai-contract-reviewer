@@ -18,7 +18,7 @@ sent to any provider.*
 > | CC-02 streaming | Done: SSE endpoint, provider streaming from partial strict JSON, incremental UI with Stop, citations only after verification |
 > | CC-03 length | Done: concise-by-default prompt, `AI_CHAT_MAX_OUTPUT_TOKENS` ceiling. `verbosity` not used or evaluated: prompt and reasoning changes already cut output tokens per answer from 1,993 to 846 (gpt-5-mini) |
 > | CC-04 instrumentation | Done: route, model, effort, cached/reasoning tokens, time to first text, total time, cost per message (migration 0005) |
-> | CC-05 long contracts | Done in a reduced form: pages cited by the latest analysis plus opening excerpts of every page for reviews. No new memory store |
+> | CC-05 long contracts | Done in a reduced form: pages cited by the latest analysis plus opening excerpts of every page for reviews. No new memory store. *(Superseded, 2 Dec 2026: reviews now send whole pages chosen by legal-concept coverage and analysis pages; opening excerpts were removed. See `contract_chat/context.py` and LONG_ARABIC_RELIABILITY_REPORT.md)* |
 > | CC-06 greetings | Done: exact greetings and thanks answered without an AI call |
 > | CC-07 history trimming | Not done: kept 12 turns (cached anyway). Added the cited pages of each answer instead |
 > | CC-08 chat model | Done: `AI_CHAT_MODEL`, shown in the consent dialog, pinned per chat |

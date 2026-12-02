@@ -48,7 +48,9 @@ backend/app/
     storage/              DocumentStorage protocol + local filesystem implementation
     document_processing/  Validation (magic bytes, zip-bomb guard), text extraction, page rendering
     ai/                   Provider abstraction, OpenAI-compatible + fake providers, resolver
-    contract_analysis/    Analysis modules, prompting, grounding, engine
+    contract_analysis/    Analysis modules, prompting, grounding (+ consistency flags), staleness, engine
+    contract_chat/        Chat routing, page selection, analysis map, prompts; segments/paragraphs (candidate, not wired)
+    chat.py               Contract chat service (consent pinning, idempotency, streaming, verification)
   worker.py               Background worker for AI analysis jobs
 migrations/               Alembic migrations
 tests/                    Pytest suite against a real PostgreSQL database
@@ -178,18 +180,28 @@ Flow:
    (`GET /api/ai/provider`). Confirming sends `POST /api/contracts/{id}/analyses {consent: true}`.
 2. The API checks ownership, extracted text, length, one active run per contract and the daily
    per-user limit, then stores a `queued` run with a snapshot of the destination (never the key).
-3. The worker claims the run and resolves the owner's provider again: their settings may have
-   changed, and custom URLs are re-checked. It then calls the 7 modules in parallel threads.
-   Each output is validated by its Pydantic schema, then **grounded**: every `source_text`
-   must occur (after normalising whitespace, punctuation and Arabic diacritics) on a page.
-   - A verified quote gets `source_verified: true` and a page number, corrected if the model cited the wrong page.
-   - An unverified quote is kept but flagged, and loses its page number.
+3. The worker claims the run and resolves the owner's provider again, so custom URLs are
+   re-checked against SSRF. If the destination no longer matches the consent snapshot (mode,
+   label with host and port, model), the run fails before any AI call. It then calls the 7
+   modules in parallel threads. Each output is validated by its Pydantic schema, then
+   **grounded** (`grounding.py`): every `source_text` must occur (after normalising whitespace,
+   punctuation and Arabic diacritics) on a page.
+   - A found quote gets `source_verified: true` and a page number, corrected if the model cited
+     the wrong page. This proves the quote exists, not that the finding is right.
+   - A quote that isn't found is kept but flagged, and loses its page number.
+   - Quotes joined with "…" must come from one clause.
+   - Numbers in factual fields must be in the contract (`unverified_fields`) and in the item's own
+     quote (`not_in_quote_fields`).
+   - `consistency.py` adds `review_flags` for narrow claim/quote contradictions.
 4. Results are stored per module (JSONB) with token counts and timings. A run is `completed`,
    `partial` (some modules failed) or `failed`. Runs stuck in `running` are failed after a
    timeout.
 5. The results page polls until the run is done. It groups risks by level and shows extracted facts
    ("What the contract says") apart from interpretation ("AI interpretation",
-   "Suggested action"). Each quote links to `/contracts/{id}?page=N` in the viewer.
+   "Suggested action"). Each found quote shows "Quote found on page N", linking to
+   `/contracts/{id}?page=N`. Items with any warning carry "Needs review". A run made from an
+   earlier extraction of the text is marked stale (`staleness.py`), and pages without readable text
+   are listed.
 
 **Per-account providers.** `user_ai_settings` stores the mode (`system` | `openai` | `custom`),
 model, base URL, and API key encrypted with Fernet (key derived from `SECRET_KEY` via HKDF).
@@ -198,7 +210,8 @@ addresses unless `AI_ALLOW_PRIVATE_ENDPOINTS=true`, which suits a trusted self-h
 that uses a local Ollama.
 
 **Context size.** The whole contract is sent with page markers, up to `AI_MAX_INPUT_CHARS`.
-Longer contracts are refused with a clear message. Chunking or retrieval comes with Q&A (Phase 4).
+Longer contracts are refused with a clear message. Analysis has no chunking or retrieval; only chat
+narrows long contracts to relevant pages (see Contract chat).
 
 ## Contract chat
 

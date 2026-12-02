@@ -10,11 +10,18 @@ The interface is in Arabic and English, with full right-to-left support.
 
 ## Status
 
-**Phases 1 and 2 are complete.** Upload a contract, then run an AI analysis that covers a summary,
-risks, obligations, payments, important dates, key clauses and missing clauses. Every quote is
-checked against the document and linked to its page. Each account chooses its AI source: the
-server's default OpenAI key, its own OpenAI key, or its own OpenAI-compatible model (e.g. Ollama).
-Contract Q&A is next. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Phases 1–4 are complete; Phase 5 (AI reliability) is in progress.** Upload a contract, run an AI
+analysis (summary, risks, obligations, payments, important dates, key clauses, missing clauses),
+and chat about it.
+- **Quote checks:** every quote is checked against the document and linked to its page.
+  - "Quote found" means the quoted words exist in the document. It does not confirm the AI's
+    interpretation, and the UI says so.
+  - Numbers that aren't in the contract, or not in the item's own quote, are flagged for review.
+- **AI source:** each account chooses the server's default OpenAI key, its own OpenAI key, or its
+  own OpenAI-compatible model (e.g. Ollama).
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) and
+[docs/PRODUCT_EXPANSION_ROADMAP.md](docs/PRODUCT_EXPANSION_ROADMAP.md).
 
 | Available now | Planned |
 | --- | --- |
@@ -22,9 +29,9 @@ Contract Q&A is next. See [docs/ROADMAP.md](docs/ROADMAP.md).
 | PDF & DOCX upload with content validation | OCR for scanned PDFs |
 | Per-page text extraction, scanned-PDF detection | |
 | AI analysis: summary, risks, obligations, payments, dates, clauses, missing clauses | |
-| Source-verified quotes linked to pages; explicit consent before sending | |
+| Quotes checked against the document and linked to pages; numeric and consistency warnings; explicit consent before sending, enforced when the analysis runs | |
 | Per-account AI provider: default, own OpenAI key, or own OpenAI-compatible model | |
-| Contract chat: questions answered from the contract with verified, page-linked quotes | |
+| Contract chat: streamed answers with page-linked quotes found in the document | AI contract drafting (designed, not started) |
 | Dashboard, contracts list, contract details | OCR, passkeys, S3 storage (Phase 5) |
 | Document viewer: extracted text + rendered PDF pages | |
 | Arabic / English UI with RTL | |
@@ -93,14 +100,25 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for VPS setup, migrations, backups 
 - [Security model](docs/SECURITY.md)
 - [Production-readiness audit](docs/AUDIT.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [AI analysis reliability audit](docs/AI_ANALYSIS_RELIABILITY_AUDIT.md) and
+  [Phase 5A implementation report](docs/PHASE_5A_IMPLEMENTATION_REPORT.md)
+- [AI evaluation plan](docs/AI_EVALUATION_PLAN.md)
+- [Product expansion roadmap](docs/PRODUCT_EXPANSION_ROADMAP.md) and
+  [Phase 5 plan](docs/PHASE_5_IMPLEMENTATION_PLAN.md)
+- [Contract drafting design](docs/AI_CONTRACT_DRAFTING_DESIGN.md) (not implemented)
 - [Contributing](CONTRIBUTING.md)
 
 ## Privacy
 
 Uploaded contracts are stored on your server, readable only by the account that uploaded them,
-and never written to logs. A contract's text is sent to an AI provider only when its owner
-starts an analysis and confirms a dialog naming the exact provider and model. User API keys are
-stored encrypted.
+and never written to logs. A contract's text is sent to an AI provider only after its owner confirms
+a dialog naming the exact provider and model:
+- **Analysis:** when the owner starts an analysis. The run is refused if the account's provider
+  changes before it runs.
+- **Chat:** for each message in a chat started with that consent. The question, recent messages
+  and the relevant contract text are sent.
+
+User API keys are stored encrypted.
 
 ## License
 

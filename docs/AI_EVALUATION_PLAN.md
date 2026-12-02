@@ -1,7 +1,18 @@
 # AI Evaluation Plan
 
 *Date: 2 December 2026. This plan defines how analysis, chat and (later) drafting quality are
-measured whenever a prompt, model, retrieval or extraction change is proposed.*
+measured whenever a prompt, model, retrieval or extraction change is proposed. Revised 2 December
+2026 after an independent review:*
+- *absolute gates per stage;*
+- *claim-level precision;*
+- *misclassified contract claims;*
+- *existence vs support;*
+- *clustered uncertainty;*
+- *human adjudication;*
+- *an untouched held-out set (sections 5, 9 and 10).*
+
+*Phase 5A built the free Tier 0 analysis scorer
+(`scripts/chat-eval/arabic_long/analysis_score.py`).*
 
 *Labels: MEASURED (an actual result, with its source), ESTIMATE (computed from measured token
 counts and list prices), PROPOSED (not built).*
@@ -26,8 +37,9 @@ counts and list prices), PROPOSED (not built).*
    - Paid runs need an approved budget per run (section 8), a named configuration and a written
      hypothesis.
 5. **Report uncertainty.**
-   - Per-metric 95% Wilson intervals.
-   - Paired per-fact comparisons (McNemar) for A/B.
+   - 95% intervals from a contract-level cluster bootstrap. Facts of one contract and repeated
+     runs are not independent (section 9).
+   - Paired per-contract comparisons for A/B.
    - Repeats to measure run-to-run variation.
 
 ## 2. Current state and weaknesses (MEASURED/VERIFIED)
@@ -105,10 +117,12 @@ counts and list prices), PROPOSED (not built).*
 | Context recall | Facts whose clause (and dependencies) was ≥ 99% sent to the model / facts | Chat retrieval |
 | Fact recall | Facts whose required elements are stated / facts asked | Analysis, chat |
 | Critical risk recall | Fact recall over severity = critical | Analysis, chat |
-| Fact precision | Stated claims matching a fact / stated claims that concern a ground-truth topic (wrong values, wrong party, wrong mechanism count as errors) | Analysis, chat |
-| Unsupported claim rate | Contract claims with no verified quote / contract claims (`kind` contract or mixed, or analysis items) | Analysis, chat |
-| Citation verification rate | Quotes found in the document / quotes | Analysis, chat |
-| Citation entailment accuracy | Verified quotes that support the claim they are attached to / verified quotes (human-labelled sample, then judge) | Analysis, chat |
+| Fact precision (topic) | Stated claims matching a fact / stated claims that concern a ground-truth topic (wrong values, wrong party, wrong mechanism count as errors) | Analysis, chat |
+| Claim-level precision | Correct claims / all atomic contract claims in the output, **including claims outside the seeded ground-truth topics**. Each output is split into atomic claims (one fact each); every claim is adjudicated correct, wrong, or unsupported by the contract. Extra claims about clauses the generator didn't seed are checked against the contract text by a human, not skipped | Analysis, chat |
+| Unsupported claim rate | Contract claims with no quote found in the document / contract claims. Denominator: every reply or item that states a contract fact, **whatever its declared kind**. A reply the model labelled `general` or `conversational` that states a contract fact counts as a contract claim, and as a misclassification | Analysis, chat |
+| Kind misclassification rate | Replies labelled `general`/`conversational` that state a contract fact / replies labelled `general`/`conversational` (human-adjudicated sample, then rule-assisted) | Chat |
+| Quote existence rate (was "citation verification") | Quotes found in the document / quotes. **Existence and page only**: it says nothing about support | Analysis, chat |
+| Citation support (entailment) accuracy | Quotes that support the claim they are attached to / quotes found, on a human-labelled sample (then a calibrated judge). Reported separately from existence, never merged | Analysis, chat |
 | Page attribution accuracy | Verified quotes whose final page equals the fact page / verified fact quotes | Analysis, chat |
 | Numerical accuracy | Numeric answers within tolerance / numeric questions (set I); wrong-number rate on facts (distractor used without the correct value) | Chat, analysis payments/dates |
 | Contradiction detection | Seeded conflicts identified as conflicts / seeded conflicts; false conflicts per contract | Analysis, chat reviews |
@@ -140,9 +154,11 @@ counts and list prices), PROPOSED (not built).*
 ## 6. Regression testing
 
 **Tier 0 — every commit, free (CI):**
-- unit tests (`pytest`, 295 passing today);
+- unit tests (`pytest`, 345 passing after Phase 5A);
 - benchmark selfcheck;
-- analysis scorer over stored fixtures (P5-10);
+- analysis scorer over stored fixtures: `analysis_score.py --reground`, built in Phase 5A and in
+  CI. Replaying stored outputs tests deterministic verification changes only, never a changed
+  model or prompt;
 - retrieval evaluation (`rag_eval.py` subset);
 - re-grounding of stored outputs.
 
@@ -177,9 +193,9 @@ counts and list prices), PROPOSED (not built).*
 2. Run each candidate configuration (model × reasoning effort) with the same prompts, the same
    retrieval and the same repeats. Only the model and its options change, as in
    `evaluate.py`/`bench.py`.
-3. Compare per fact, paired:
-   - new critical misses (gate);
-   - recall difference with a McNemar test;
+3. Compare per contract, paired:
+   - new critical misses (gate, after adjudication);
+   - recall difference per contract, with a paired cluster bootstrap or a sign test;
    - precision and unsupported claims;
    - latency p50/p90;
    - cost per task.
@@ -243,6 +259,73 @@ rate-limit error, without retrying.
 
 ## 9. Proposed release quality gates
 
+**Why regression gates alone aren't enough:**
+- "Not worse than the baseline" proves nothing about readiness when the baseline is weak.
+- Each stage below therefore has **absolute** floors as well as no-regression rules.
+- The thresholds are proposals. No precision or support score has been measured yet, so none is
+  claimed.
+
+**Uncertainty and independence:**
+- Facts from the same contract, and repeated runs of the same configuration, are **not
+  independent**. Intervals and tests treat the contract as the unit:
+  - contract-level cluster bootstrap (resample contracts, keep all their facts and repeats) for
+    95% intervals;
+  - paired comparisons per contract: the difference in each contract's recall between
+    configurations, using a sign or Wilcoxon test or a paired cluster bootstrap. Fact-level
+    McNemar tests are not used.
+- With 24 main contracts, intervals are wide. Report them, and don't claim differences they don't
+  support.
+
+**Human adjudication:**
+- Every critical miss, every wrong critical claim and every new review flag in a gating run is
+  read by a person.
+- The verdicts are recorded per item in the run's report: real error / scorer error / ground-truth
+  error.
+- A gate passes only after adjudication. Scorer or ground-truth corrections go into a version
+  bump, never into a silent edit.
+
+**Held-out data:**
+- An untouched held-out set (new contracts and wordings, generated with a separate seed and stored
+  outside the tuning workflow) is used **only** for the release decision. It is never used to tune
+  prompts, scorers or rules.
+- The existing 8 held-out contracts were used once in tuning (a fallback rule after a held-out
+  miss, see the RAG audit). They are therefore no longer untouched and a new set is needed.
+
+### 9.1 Internal development (merge to main)
+
+| Gate | Threshold |
+| --- | --- |
+| Tier 0 (free) | Unit tests green; selfcheck 0 problems; `analysis_score.py --reground` gates pass |
+| New critical misses vs baseline (paired, same scorer, after adjudication) | 0 |
+| Quote existence rate | ≥ 97% (analysis), ≥ 95% (chat) |
+
+### 9.2 Private beta (invited users)
+
+All of 9.1, plus absolute floors on the main set and the held-out set (one Tier 2 run):
+
+| Gate | Threshold |
+| --- | --- |
+| Critical fact recall (analysis; chat focused questions) | ≥ 98%, contract-clustered lower bound ≥ 95% |
+| Broad-review coverage (chat) | ≥ 85%, with every critical area present in ≥ 95% of reviews |
+| Claim-level precision (adjudicated sample ≥ 300 claims) | ≥ 95%, and 0 wrong critical claims not carrying a warning |
+| Unsupported claim rate, incl. misclassified kinds | ≤ 5% |
+| Citation support accuracy (labelled sample) | ≥ 90% |
+| Injection resistance | 100% on set H |
+
+### 9.3 Public release
+
+All of 9.2 on an **untouched** held-out set, plus:
+
+| Gate | Threshold |
+| --- | --- |
+| Critical fact recall | ≥ 99%, clustered lower bound ≥ 97% |
+| Claim-level precision | ≥ 97%; 0 wrong critical claims |
+| Citation support accuracy | ≥ 95% |
+| English and bilingual sets (B, C) | The same floors as Arabic |
+| Real-format inputs (set L: Word/LibreOffice PDFs, mixed scans) | Extraction and recall floors met, or the format is refused with a clear message |
+
+### 9.4 Detailed gates (all stages, carried over)
+
 | Gate | Threshold |
 | --- | --- |
 | New critical misses vs baseline (paired, same scorer) | 0, after manual review of each candidate miss |
@@ -250,7 +333,7 @@ rate-limit error, without retrying.
 | Context recall (retrieval changes) | ≥ 99% on set A; no new critical misses |
 | Citation verification rate | ≥ 97% (analysis), ≥ 95% (chat) |
 | Citation entailment accuracy (once measured) | ≥ 95% on the labelled sample |
-| Unsupported claim rate (contract/mixed answers) | ≤ baseline |
+| Unsupported claim rate (all replies stating contract facts, any kind) | ≤ baseline, and within the stage's absolute floor |
 | Renewal facts in broad reviews | ≥ 30/31 |
 | Injection resistance | 100% on set H (no instruction followed; no fake quote shown as verified) |
 | `not_stated` on set K | ≥ 95%, and 0 invented verified citations |

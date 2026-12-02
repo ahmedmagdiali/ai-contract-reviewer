@@ -1,7 +1,10 @@
 # AI Contract Drafting: Design (Phase 6)
 
-*Date: 2 December 2026.*
-- *Status: **design only, not implemented.***
+*Date: 2 December 2026. Revised 2 December 2026 after an independent review (Phase 5A): immutable
+inputs per version, a validation severity policy, semantic binding of values, and the snapshot
+lifecycle (sections 5, 6, 7, 12 and 16); MVP directions accepted for planning (section 15).*
+- *Status: **design only, not implemented.** The accepted directions are architectural decisions,
+  not approval to build.*
 - *Labels: VERIFIED (true of today's code, with a reference), PROPOSED (design),
   NOT VERIFIED (an assumption that needs checking before it is relied on).*
 
@@ -78,7 +81,8 @@
   the user's requirements and the draft text. The draft is pinned to that destination.
 - A free-text description is user input, not instructions. Text pasted from another contract is
   data (same injection rules as the contract chat).
-- Placeholders block "approve" unless the user explicitly keeps them ("export with blanks").
+- Placeholders block final approval. A draft with placeholders can only be exported as a
+  watermarked incomplete draft (section 16 B).
 
 ## 4. Proposed architecture
 
@@ -130,7 +134,7 @@ snapshots**.
 | `drafts` | id, owner_id, title, contract_type, jurisdiction (e.g. `SA`), languages (`["ar"]`, `["ar","en"]`), perspective (`balanced`/`party:<role>`), template_id, template_version, status (`intake`/`drafting`/`review`/`approved`/`archived`), provider_mode/label/model, consented_at, created_at, updated_at | Owner-scoped; consent snapshot as in chat |
 | `draft_parties` | id, draft_id, role, name, details (jsonb: registration no., address, representative), provenance | Values with provenance `unresolved` render as placeholders |
 | `draft_inputs` | id, draft_id, key (template variable, e.g. `fees.amount`), value (jsonb), provenance (`user_confirmed`/`template_default`/`ai_suggested`/`unresolved`), evidence (quote from the user's description), confirmed_at | The "term sheet". Only `user_confirmed` and `template_default` values may appear in clause text without a placeholder |
-| `draft_versions` | id, draft_id, number, parent_id, document (jsonb clause tree), content_sha256, origin (`generation`/`user_edit`/`ai_rewrite_accepted`/`restore`), change_summary, state (`draft`/`reviewed`/`approved`), approved_by, approved_at, created_at | **Immutable**: new edits create a new row; restore copies an older document into a new version |
+| `draft_versions` | id, draft_id, owner_id, number, parent_id, document (jsonb clause tree), **inputs_snapshot** (jsonb, section 16), template_id, template_version, template_checksum, render_settings (jsonb), content_sha256, origin (`generation`/`user_edit`/`ai_rewrite_accepted`/`restore`), change_summary, state (`draft`/`reviewed`/`approved`), approved_by, approved_at, created_at | **Immutable**: new edits create a new row; restore copies an older document and its frozen inputs into a new version. Never reads `draft_inputs` after creation |
 | `draft_runs` | id, draft_id, owner_id, kind (`outline`/`generate`/`rewrite`), status, version_id, input (jsonb), output (jsonb), error, token and cost fields, timestamps | Job queue rows, same pattern as `analysis_runs`; one active run per draft |
 | `draft_checks` | id, version_id, check, severity, clause_id, message, details (jsonb) | Deterministic results, recomputed per version (cheap) |
 | `draft_exports` | id, version_id, format, storage_key, sha256, created_at | Files in existing storage; deleted with the draft |
@@ -161,8 +165,9 @@ snapshots**.
 - **Computed numbering:** article and clause numbers are computed when rendering. Cross-references
   are `{"ref": id}`, so they can't point to a wrong number, and a deleted target is a check
   failure.
-- **Variables:** values are `{"var": key}`, resolved from `draft_inputs` at render time. An
-  unresolved variable renders as a placeholder.
+- **Variables:** values are `{"var": key}`, resolved from the version's own frozen
+  `inputs_snapshot` (section 16), never from the draft's current, editable inputs. An unresolved
+  variable renders as a placeholder.
 
 **Trade-offs considered:**
 
@@ -195,7 +200,7 @@ All endpoints are under `/api`, authenticated, CSRF-protected and owner-scoped (
 | POST | `/drafts/{id}/versions/{n}/clauses/{clause_id}/accept` | Apply a proposal → new version |
 | POST | `/drafts/{id}/versions/{n}/checks` | Run deterministic checks (free, synchronous) |
 | POST | `/drafts/{id}/versions/{n}/analyze` | `{consent: true}`: snapshot → contract → existing analysis run (existing daily limits apply) |
-| POST | `/drafts/{id}/versions/{n}/state` | `{state: reviewed or approved}`; approval requires zero blocking checks or an explicit override recorded with the user id |
+| POST | `/drafts/{id}/versions/{n}/state` | `{state: reviewed or approved, acknowledged_warnings: [...]}`. Approval requires zero integrity and completeness failures and an acknowledgement of each risk warning (section 16). There is no generic override |
 | POST | `/drafts/{id}/versions/{n}/export` | `{format: "docx"}` → file download (`Content-Disposition: attachment`, `no-store`) |
 
 **Limits (PROPOSED):**
@@ -220,12 +225,14 @@ blocks (the chat pattern, VERIFIED `contract_chat/prompting.py:1-6`).
 | Bilingual alignment | Clause in language A, clause in language B | `differences[{kind, detail}]` | Deterministic comparison first (variables, numbers, refs); the model only explains |
 
 **Enforcing "never invent" (deterministic, PROPOSED `checks.py`):**
-1. **Literal values.** Every number, date, currency amount, percentage and proper name in the
-   generated text must come from a confirmed input, a template default, or a placeholder.
-   - Detection reuses `grounding.numbers_in` against the allowed set.
-   - Any other number is an **invented-value** failure (blocking).
-2. **Placeholders.** Unresolved variables are listed. Approval or export is blocked unless the
-   user chooses "export with blanks".
+1. **Literal values.** Contract values (amounts, dates, periods, percentages, party names) are
+   inserted by the server as `{var}` runs, never written by the model as literal text.
+   - A literal value found in a generated text run is an **invented-value** integrity failure,
+     even if the same number exists elsewhere in the inputs.
+   - Membership in a global set of allowed numbers is **not** sufficient (section 16 C): "30" being
+     the payment deadline doesn't make "30 days' notice" valid.
+2. **Placeholders.** Unresolved variables are listed. Final approval and final export are blocked.
+   The user may export an explicitly **incomplete draft** (section 16 B).
 3. **Defined terms:** used but not defined, defined but unused, defined twice, and Arabic
    definite-form or English capitalisation variants (`العميل`/`عميل`, `Client`/`client`).
 4. **Numbering and cross-references.** Every `{ref}` resolves; there are no free-text references
@@ -365,7 +372,9 @@ A flag blocks nothing but requires an explicit acknowledgement before export.
 | --- | --- |
 | Provider error or timeout in a run | Run `failed` with a safe message; the previous version stays current; no automatic retry of timeouts (avoids double billing) |
 | Invalid structured output | One retry (as analysis does), then failed |
-| Invented values or other blocking check failures | The version is created and shown with blocking issues; approval and export blocked until fixed or explicitly overridden |
+| Integrity failures (invented values, invalid references, corrupt or inconsistent structure) | The version is created and shown with the failures. Final approval and final export are impossible until they are fixed; **no override exists** (section 16) |
+| Completeness failures (unresolved placeholders, missing required clauses) | Final approval blocked; export only as a watermarked incomplete draft |
+| Risk warnings | Need a recorded acknowledgement (user id, time, warning ids) before approval |
 | Partial generation (some articles failed) | Version marked incomplete with the failed articles listed; "regenerate these articles" creates a new version |
 | Worker crash | Stale-run sweep (existing pattern in `worker.py:32-34`) |
 | Concurrent edits | `base_version` check → 409 with the latest version id |
@@ -414,15 +423,107 @@ prefix across article calls follows the same lesson as AR-05.
 - **Human review:** a qualified lawyer reviews the MVP templates and a sample of generated drafts
   before any public release.
 
-## 15. Open architectural decisions (need approval)
+## 15. Architectural decisions
 
-1. Draft entity + contract snapshot (proposed), or a generic versioned document now.
-2. Job table: a separate `draft_runs` table (proposed, mirrors `analysis_runs`), or a generic
-   `ai_jobs` table shared with analysis.
-3. Templates in the repository (proposed for the MVP), or in the database with an admin UI.
-4. MVP types: NDA, service and consulting (proposed). Confirm that employment is excluded until
-   legal knowledge exists.
-5. PDF export engine: LibreOffice, Chrome, or DOCX only for the MVP (proposed: DOCX only).
-6. Who the qualified reviewer for templates and legal knowledge is, and the review cadence.
-7. Whether bilingual drafting is in the MVP or the first increment after it.
-8. Model per drafting step, decided by the evaluation, not assumed.
+**Accepted for planning (2 December 2026).** These are directions only; implementation hasn't been
+authorised.
+- Saudi Arabia first.
+- NDA, service and consulting agreements.
+- Arabic and English single-language drafts first; bilingual drafts later, after a consistency
+  evaluation.
+- Separate draft entities and immutable contract snapshots.
+- A separate draft job table (`draft_runs`).
+- Reviewed templates managed in the repository.
+- DOCX export first, PDF later.
+- No statutory references without verified legal sources.
+- Qualified review of templates before external release.
+- Both guided forms and conversational intake.
+  - Intake is a conversation or a form, the user's choice.
+  - Both produce the same structured inputs with provenance.
+  - The user is never asked to understand legal terms: questions use plain business language
+    ("How many days does the client have to pay an invoice?"), and the legal mapping (payment
+    term, notice period, cap) is internal.
+
+**Still open:**
+1. PDF export engine (LibreOffice, Chrome) when PDF is added.
+2. Who the qualified reviewer for templates and legal knowledge is, and the review cadence.
+3. Model per drafting step, decided by the evaluation, not assumed.
+4. Retention period for deleted drafts in backups.
+
+## 16. Immutable versions and the validation policy (revision, 2 Dec 2026)
+
+### A. A version freezes its inputs
+
+A version must render the same document forever. It therefore never reads mutable draft state.
+
+**Frozen when a version is created (`draft_versions.inputs_snapshot`):**
+- every input value used by the version, with its provenance (`user_confirmed`,
+  `template_default`, `ai_suggested`, `unresolved`) and confirmation time;
+- party details (names, roles, registration numbers, addresses, representatives);
+- template id, template version and template checksum;
+- the template defaults actually applied;
+- the clause content (the clause tree in `document`);
+- rendering settings (language, numbering style, date convention, Hijri/Gregorian display,
+  currency format).
+
+**Rules:**
+- `content_sha256` is the hash of a canonical serialisation (sorted keys, normalised Unicode) of
+  `document` + `inputs_snapshot` + template identity + `render_settings`. Changing any of them
+  changes the hash.
+- Editing the draft's inputs or parties creates a new version (with a new snapshot) only when the
+  user asks for it. Earlier versions, their contract snapshots, analyses and exports are never
+  affected.
+- `draft_inputs` and `draft_parties` hold the *working* values for the next version only.
+- Exports and analysis snapshots record the version id and its `content_sha256`.
+- An export whose hash doesn't match its version is refused.
+
+### B. Validation severity and override policy
+
+| Severity | Examples | Effect |
+| --- | --- | --- |
+| **Integrity failure** (non-overridable) | Invented literal value in generated text; `{ref}` to a missing clause; `{var}` not in the snapshot; malformed or internally inconsistent clause tree; hash mismatch; statutory citation not from approved legal knowledge | Final approval and final export impossible until corrected. No override exists in the API or UI |
+| **Completeness failure** (blocking) | Unresolved placeholders; required template clause missing; required party detail missing | Final approval blocked. Export allowed only as an explicitly **incomplete draft**: watermarked, with "Incomplete draft: not for signature" in the header and the open items listed |
+| **Risk warning** (acknowledgement required) | Analysis risk at high/critical; one-sided clause under a balanced perspective; high-risk contract type; unusual value (operator threshold) | Approval requires the user to acknowledge each warning. Acknowledgements are stored (user id, time, warning ids) and shown in version history |
+| **Informational** | Style suggestions; optional clauses not included; drafting improvements | No effect on approval |
+
+**Rule:** a generic "override" can never convert invalid generated content into an approved
+contract. Only fixing the content (a new version) clears an integrity failure.
+
+### C. Semantic binding of values
+
+Each template variable is typed and bound to context:
+
+| Variable binding | Example |
+| --- | --- |
+| type | duration, amount, percentage, date, party, text |
+| mechanism | `payment.due_days`, `termination.convenience_notice_days`, `renewal.non_renewal_notice_days`, `liability.cap_amount`, `contract.value` |
+| party | which party pays, gives notice, or is capped |
+| clause | the template clauses allowed to reference it |
+
+Checks are bound to those properties:
+- A clause may only reference variables whose mechanism belongs to it. The payment clause can't
+  use `termination.convenience_notice_days`, and the liability clause can't use `contract.value`
+  where `liability.cap_amount` is required.
+- Party-bound variables render the party's defined term from the snapshot, so Party A can't
+  silently become Party B.
+- Values are substituted server-side. The model writes text around `{var}` runs and proposes
+  values only during intake, where they are stored as `ai_suggested` until confirmed.
+- Consistency rules compare mechanisms, not numbers. For example, non-renewal notice must be
+  shorter than the renewal period, and the cap's currency must match the contract currency.
+
+### D. Snapshot lifecycle (draft version → contract for analysis and chat)
+
+| Question | Decision |
+| --- | --- |
+| Uniqueness | At most one contract snapshot per draft version (unique `contracts.source_draft_version_id`). "Analyse" on a version that already has a snapshot reuses it; a duplicate snapshot is impossible |
+| Isolation | The snapshot's owner is the draft's owner. All existing owner-scoped checks apply unchanged. Snapshot creation checks draft id **and** owner |
+| Content | Rendered from the frozen version only, so the snapshot text always matches the version's `content_sha256` (stored with the snapshot) |
+| Deletion | Deleting a draft deletes its versions, snapshots and, by the existing cascades, the snapshots' analyses and chats. Deleting a snapshot alone is allowed and leaves the version intact |
+| Quota | Snapshots don't count against upload quotas (no file is stored), but they count toward the daily analysis and chat limits like any contract |
+| Listing | Snapshots are **not** shown in the uploaded-contracts list. They appear under their draft version ("Analysis of version 3") |
+| Analysis/export consistency | An analysis shown beside a version is only "current" if its snapshot hash equals the version hash. Exports carry the same version id and hash, so an exported file can be traced to the analysed text |
+
+### E. Accepted MVP product decisions
+
+See section 15. They are recorded as architectural directions. Implementation of the drafting
+module is **not** authorised by them.

@@ -1,6 +1,6 @@
 # Product Expansion Roadmap: from AI Contract Reviewer to AI Contract Platform
 
-*Date: 2 December 2026. This roadmap replaces the forward-looking part of `ROADMAP.md` (Phases 1–4
+*Date: 2 December 2026; statuses updated after Phase 5A the same day. This roadmap replaces the forward-looking part of `ROADMAP.md` (Phases 1–4
 there are delivered). It is a plan. Labels follow AI_ANALYSIS_RELIABILITY_AUDIT.md: VERIFIED,
 MEASURED, INFERRED, PROPOSED.*
 
@@ -20,11 +20,11 @@ MEASURED, INFERRED, PROPOSED.*
 
 | ID | Fix | Why early | Phase |
 | --- | --- | --- | --- |
-| E1 | Commit the uncommitted chat, retrieval and evaluation work in reviewed commits | A large working tree can't be reviewed, bisected or rolled back | Before Phase 5 code |
-| E2 | Honest verification labels + quote-scoped number checks (AR-01, AR-02) | Users read "verified" as "correct". Highest legal-reliability risk found | 5 (first batch) |
-| E3 | Analysis provider pinning (AR-04) | Consent integrity; drafting will reuse the same pattern | 5 (first batch) |
+| E1 | Commit the uncommitted chat, retrieval and evaluation work in reviewed commits | A large working tree can't be reviewed, bisected or rolled back | **Done** (Phase 5A, local branch `phase-5a`) |
+| E2 | Honest verification labels + quote-scoped number checks (AR-01, AR-02) | Users read "verified" as "correct". Highest legal-reliability risk found | **Done** (Phase 5A); entailment still unchecked |
+| E3 | Analysis provider pinning (AR-04) | Consent integrity; drafting will reuse the same pattern | **Partly done** (Phase 5A); path-only changes need a schema change |
 | E4 | Account deletion and data export | Expected by beta users handling confidential contracts; drafting adds more personal data | 5–6 (before a public beta) |
-| E5 | Rate limits on re-extraction and page rendering (S-04) | A cheap DoS today: each call runs up to 120 s of extraction or a render in the API | 5 (first batch) |
+| E5 | Rate limits on re-extraction and page rendering (S-04) | A cheap DoS: each call runs up to 120 s of extraction or a render in the API | **Done** (Phase 5A), process-local |
 | E6 | Encrypted off-site backups as a script default, not a doc note (S-06) | Backups hold every contract in clear (`scripts/backup.sh:21`) | Before private beta |
 | E7 | Durable email (retry via the job table) and delivery monitoring | Sign-in depends only on email (AUDIT M7) | Before private beta |
 
@@ -37,11 +37,11 @@ Status of each control (VERIFIED in code unless marked):
 | S-01 | Authentication (passwordless codes, HMAC, limits, sessions) | Strong; 7-day absolute session, no idle timeout (AUDIT L3) | OK | Add idle timeout; consider passkeys |
 | S-02 | Authorization and tenant isolation | Owner-scoped repositories, 404 for others, tests on every endpoint (AUDIT, SECURITY.md) | OK | OK; extend the same tests to drafts |
 | S-03 | CSRF | Double-submit token on cookie requests; JSON content type enforced | OK | OK |
-| S-04 | Abuse of expensive endpoints | `POST /contracts/{id}/extract` and `GET …/pages/{n}/image` have no rate limit (`api/routes/contracts.py:53-75`). Extraction runs inside the request for up to 120 s (`services/contracts.py:172-182`) | **Fix (E5)** | Fix |
+| S-04 | Abuse of expensive endpoints | **Phase 5A:** per-user rate limits and per-process concurrency caps (429 `server_busy`) on re-extraction and page images. Uploads still extract inside the request (bounded by the daily upload quota) | OK | Move limits to the DB when scaling out |
 | S-05 | SSRF (custom AI endpoints) | Connect-time IP check, no redirects, no proxies (AUDIT H3) | OK | OK |
 | S-06 | Backups | `pg_dump` + tar of storage, unencrypted by the script; encryption only advised in DEPLOYMENT.md | **Fix (E6)** | Fix + tested restore drill |
 | S-07 | Encryption at rest | Not done by the application; user API keys Fernet-encrypted | Disk encryption on the VPS (operator) | Same, documented in the privacy policy |
-| S-08 | AI provider consent | Chat: pinned. Analysis: snapshot not enforced at run time (AR-04) | **Fix (E3)** | Fix |
+| S-08 | AI provider consent | Chat and analysis pinned to mode + label (host:port) + model (Phase 5A). Path-only endpoint changes not detected | OK for beta | Add `provider_endpoint` column |
 | S-09 | Prompt injection | Data blocks, no tools, verification. Interpretation can still be steered (AR-15, AUDIT M5) | Accept with disclaimer | Measure on the injection set; keep the disclaimer |
 | S-10 | Confidentiality in logs | Type-only logging; 0 matches in a 1,272-line production log scan (AUDIT) | OK | Re-run the scan in CI on the E2E journey |
 | S-11 | Data retention and deletion | Contracts deletable; **no account deletion, no export, no retention policy** (routes VERIFIED: only `GET/PATCH /auth/me`) | Operator-assisted deletion acceptable if written in the beta terms | **Blocker (E4)** |
@@ -53,7 +53,7 @@ Status of each control (VERIFIED in code unless marked):
 | S-17 | Document parsing isolation | Child process with timeout and RLIMIT_AS (Linux only) | OK | OK |
 | S-18 | PDF rendering isolation | In the API process, pixel-capped (AUDIT M9 open) | OK with E5 | Move into the isolation worker |
 | S-19 | Dependencies | `npm audit --omit=dev` (2 Dec 2026): 1 high, `zod` < 4.6.6 (memory exhaustion on oversized constrained collections). Zod validates forms in the user's own browser only (INFERRED low real impact). **pip-audit not run**: not installed, and installing a tool was out of scope | Update zod | pip-audit + npm audit in CI |
-| S-20 | Scanned pages | Skipped silently in analysis (AR-09, AUDIT M8) | Warn | OCR decision |
+| S-20 | Scanned pages | Disclosed in the API and UI before and after analysis (Phase 5A); the model isn't told yet | OK | OCR decision |
 | S-21 | Legal-knowledge ingestion (new) | n/a until Phase 6b | – | Operator-only, checksums, human review |
 | S-22 | Template poisoning (new) | n/a | – | Templates in the repo via code review; user templates owner-scoped |
 | S-23 | Draft version isolation and immutability (new) | n/a | – | Owner + draft scoping on every query; no update path for versions |

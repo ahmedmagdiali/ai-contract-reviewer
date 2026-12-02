@@ -2,7 +2,8 @@
 
 Contracts are confidential business documents. This file describes the controls that exist
 in the code and the risks that remain. The evidence behind each item, and the full list of
-findings with their status, is in [AUDIT.md](AUDIT.md) (last audit: 29 November 2026).
+findings with their status, is in [AUDIT.md](AUDIT.md) (last audit: 29 November 2026). The Phase 5A
+changes (2 December 2026) are in [PHASE_5A_IMPLEMENTATION_REPORT.md](PHASE_5A_IMPLEMENTATION_REPORT.md).
 
 ## Controls
 
@@ -29,17 +30,18 @@ every endpoint.
 | Malicious content | DOCX zip-bomb guard; XML parsed with entity resolution disabled; PDF page limit |
 | Isolation | Text extraction runs in a separate, short-lived process with a timeout and (Linux) memory limit |
 | Page rendering | Output capped at 2,000 px per side and 4 Mpx in total, so a tiny PDF can't force large allocations |
+| Expensive endpoints | Re-extraction (10 per hour per user) and page images (120 per minute per user) are rate-limited, and concurrent re-extractions (2) and renders (4) are capped per API process. Over a cap, requests get 429 (`server_busy`) instead of occupying worker threads. Ownership is checked first, so another user's id is still 404. Limits are in memory, per process (like the auth IP limits); uploads are bounded by the daily upload quota, not by these caps |
 | Storage | Server-generated keys; user filenames never become paths; files `0600`, directories `0700`; containers run as non-root |
 | Downloads | `Content-Disposition: attachment`, `nosniff`, `Cache-Control: private, no-store` |
 
 ### AI providers
 | Control | Implementation |
 | --- | --- |
-| Consent | Nothing is sent until the user confirms a dialog naming the provider and model; the API requires `consent: true` and records the destination |
+| Consent | Nothing is sent until the user confirms a dialog naming the provider and model; the API requires `consent: true` and records the destination. **Analysis runs are pinned to it:** the worker re-resolves the provider (re-running the SSRF checks) and refuses the run before any AI call if the mode, the label (which names the endpoint's host and port) or the model differ. A changed URL *path* on the same host is not detected, because the run doesn't store the full endpoint (proposed `provider_endpoint` column); the same limit applies to chat pinning |
 | User API keys | Encrypted at rest (Fernet; key derived from `SECRET_KEY`); never returned (only the last 4 characters); never logged |
 | User-supplied endpoints (SSRF) | URL validated when saved. At connection time the host is resolved, non-public addresses are refused, and the connection is made to exactly the checked IP (defeats DNS rebinding). Redirects are not followed and proxy environment variables are ignored. Private addresses are allowed only with `AI_ALLOW_PRIVATE_ENDPOINTS=true` |
 | Cost limits | 20 analyses per user per day; server-wide daily cap on analyses billed to the operator's key (`AI_SYSTEM_MAX_RUNS_PER_DAY`); one active analysis per contract; connection tests limited to 10 per 15 min per user |
-| Output integrity | Schema-validated (one retry on invalid structure). Every quote is checked against the extracted text, and unverifiable quotes are flagged and lose their page number. Numbers in amounts, dates and deadlines must appear in the cited text. Items without a quote are labelled as AI interpretation. Control characters are stripped before storage |
+| Output integrity | Schema-validated (one retry on invalid structure). Every quote is checked against the extracted text: a quote that isn't found is flagged and loses its page number, and a quote joined with "…" must come from one clause. **A found quote proves existence and page only, not that the finding is correct**; the UI labels it "Quote found on page N" and explains this. Numbers in amounts, dates, deadlines, descriptions, obligations, clause summaries and the root date facts are flagged when absent from the contract (`unverified_fields`) or from the item's own quote (`not_in_quote_fields`). A deterministic rule flags an "unlimited liability" claim that cites a cap (`review_flags`). Items without a quote are labelled as AI interpretation. Results made from an earlier extraction are marked stale, and pages without readable text are disclosed before and after analysis. Control characters are stripped before storage |
 | Prompt injection | Contract text is wrapped as data, and the model has no tools; quotes and numbers are verified. Interpretation can still be influenced, and the not-legal-advice disclaimer is shown |
 
 ### Contract chat
@@ -104,8 +106,9 @@ adds the following.
    Someone who knows an address can also block its sign-in for up to 24 h by guessing codes
    (the price of the guessing cap).
 4. **Email delivery is best effort.** A failed SMTP send is logged, not retried.
-5. **Page rendering runs in the API process.** It's bounded by the pixel cap, but not isolated
-   like extraction.
+5. **Page rendering runs in the API process.** It's bounded by the pixel cap and, since Phase 5A,
+   by per-user rate limits and a per-process concurrency cap, but it is not process-isolated like
+   extraction.
 6. **Prompt injection** can still influence AI interpretation, though not the verified quotes and numbers.
 7. **Data at rest** isn't encrypted by the application. Use disk encryption and encrypt backups.
 8. **Rotating `SECRET_KEY`** makes stored user API keys unreadable (users re-enter them) and
@@ -122,15 +125,19 @@ adds the following.
    coverage of legal concepts for reviews, and analysis pages when an analysis exists. On the
    synthetic benchmark, 97–100% of needed clauses reach the model. An answer can still miss a
    clause on a page that wasn't selected. The model is told which pages it received and must
-   say "not found in the pages reviewed", never that the contract lacks a clause. The model is told which pages it received
-   and to say "not found in the provided pages".
+   say "not found in the pages reviewed", never that the contract lacks a clause.
 12. **Stopped or interrupted answers can still be billed.** Closing the stream stops generation,
    but the provider may charge for the tokens produced so far. Usage isn't reported for an
    interrupted stream, so those messages have no token counts or cost estimate.
-13. **Long-contract answers are not yet measured end to end.** Extraction and page selection were
-   measured on synthetic Arabic contracts. Answer accuracy on long Arabic contracts was not,
-   because the API credit ran out (see the reliability report). Treat long-contract reviews as
-   assistance with verified quotes, not as complete reviews.
+13. **Long-contract answers are measured on synthetic Arabic contracts only.** Answer accuracy was
+   measured on 32 synthetic contracts of 12–48 pages
+   (`scripts/chat-eval/FINAL_ARABIC_MODEL_EVALUATION.md`). Broad reviews cover about 90% of review
+   facts and state payment terms in about half of reviews. Real-format documents (Word and
+   LibreOffice PDFs, scans) and English or bilingual contracts are not measured. Treat long-contract
+   reviews as assistance, not as complete reviews.
+15. **A found quote does not make a finding correct.** Deterministic checks cover numbers and one
+   contradiction pattern (unlimited vs capped liability). Other misreadings of a real quote, such as
+   the wrong party, a missed condition or a wrong risk level, are not detected automatically.
 14. **AI providers** process contracts under their own terms. Users who need it can use their
    own provider or a self-hosted model.
 

@@ -5,6 +5,18 @@ here. Method: reading the source code, targeted probes (scripts against the runn
 new automated tests, and full end-to-end runs. The end-to-end runs used the production Docker
 stack over HTTPS with real OpenAI calls.*
 
+> **Status note (2 December 2026).** The findings below are unchanged as recorded on 29 November.
+> Changes since (see PHASE_5A_IMPLEMENTATION_REPORT.md):
+> - **M8 (scanned pages excluded silently): partly addressed.** Pages without readable text are
+>   now listed before analysis, in the results, and beside missing-clause findings. The model is
+>   not told yet (that needs a prompt change), and there is no OCR.
+> - **M9 (page rendering in the API process): mitigated further.** Per-user rate limits and a
+>   per-process concurrency cap now apply. Rendering is still not process-isolated.
+> - **New, from the 2 Dec reliability audit:**
+>   - analysis runs are pinned to the consented provider. A path-only endpoint change on the same
+>     host is not detected; that needs a schema change;
+>   - "verified" quotes are labelled "quote found", with quote-scoped number warnings.
+
 Severity:
 - **Critical:** blocks deployment, or allows compromise with no preconditions.
 - **High:** realistic abuse or data/reliability failure affecting users.
