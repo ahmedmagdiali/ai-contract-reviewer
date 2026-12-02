@@ -68,6 +68,17 @@ def resolve_provider_config(settings: Settings, user_settings: UserAiSettings | 
     )
 
 
+def matches_consent(config: ProviderConfig, *, mode: str, label: str, model: str) -> bool:
+    """Whether `config` is the destination the user consented to, as recorded with a run or chat.
+
+    The record holds the mode, the label shown in the consent dialog and the model. The label names
+    the endpoint's host and port (`_label`), so a change of host, port, mode or model is detected;
+    a change of URL path on the same host is not, because no column stores the full endpoint
+    (see docs/PHASE_5A_IMPLEMENTATION_REPORT.md). A rotated API key for the same destination matches.
+    """
+    return (config.mode, config.label, config.model) == (mode, label, model)
+
+
 def build_provider(
     config: ProviderConfig,
     settings: Settings,

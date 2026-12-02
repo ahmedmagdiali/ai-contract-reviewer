@@ -17,12 +17,18 @@ from app.models.contract import Contract
 from app.repositories.analysis import AiSettingsRepository
 from app.repositories.contracts import ContractRepository
 from app.services.ai.provider import AIProvider, AIProviderError
-from app.services.ai.resolver import build_provider, resolve_provider_config
+from app.services.ai.resolver import build_provider, matches_consent, resolve_provider_config
 from app.services.contract_analysis.grounding import ground_output
 from app.services.contract_analysis.modules import MODULES_BY_NAME, AnalysisModule
 from app.services.contract_analysis.prompting import contract_prompt, system_prompt
 
 logger = logging.getLogger(__name__)
+
+# Must match PROVIDER_CHANGED_ERROR in frontend/src/lib/evidence.ts (localised in the UI).
+PROVIDER_CHANGED_ERROR = (
+    "Your AI provider changed after you started this analysis, so the contract was not sent. "
+    "Start a new analysis to use the current provider."
+)
 
 
 _UNSAFE_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -65,9 +71,13 @@ class AnalysisEngine:
         try:
             if contract is None:
                 raise AppError("The contract no longer exists.")
-            provider = self.provider_override or build_provider(
-                resolve_provider_config(self.settings, AiSettingsRepository(self.db).get(run.owner_id)), self.settings
-            )
+            # Resolved again (custom endpoints are re-validated against SSRF), then held to the
+            # destination named in the consent dialog: the contract never goes anywhere else.
+            config = resolve_provider_config(self.settings, AiSettingsRepository(self.db).get(run.owner_id))
+            if not matches_consent(config, mode=run.provider_mode, label=run.provider_label, model=run.model):
+                logger.warning("analysis_provider_changed", extra={"run_id": str(run.id), "provider_mode": config.mode})
+                raise AppError(PROVIDER_CHANGED_ERROR)
+            provider = self.provider_override or build_provider(config, self.settings)
         except AppError as exc:
             self._finish(run, AnalysisStatus.FAILED, error=exc.message)
             return
