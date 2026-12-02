@@ -21,7 +21,7 @@ schema is at `/api/openapi.json`.
 | --- | --- |
 | 400 | `empty_file`, `preview_unavailable`, `render_failed`, `bad_request` |
 | 400 | `consent_required`, `no_text_to_analyze`, `contract_too_long`, `ai_not_configured`, `unsafe_endpoint`, `invalid_ai_settings` |
-| 409 | `analysis_in_progress` |
+| 409 | `analysis_in_progress`, `chat_in_progress`, `provider_changed`, `conversation_full`, `conversation_limit` |
 | 400 | `invalid_code` (wrong, expired, used, locked or never requested; deliberately not distinguished) |
 | 401 | `not_authenticated`, `session_expired` |
 | 403 | `csrf_failed`, `registration_closed`, `storage_quota_exceeded` |
@@ -29,7 +29,7 @@ schema is at `/api/openapi.json`.
 | 413 | `file_too_large` |
 | 415 | `unsupported_file` |
 | 422 | `validation_error` (`details` lists field errors without echoing input) |
-| 429 | `too_many_requests` (`details.retry_after_seconds`), `analysis_limit`, `ai_daily_budget`, `upload_limit` |
+| 429 | `too_many_requests` (`details.retry_after_seconds`), `analysis_limit`, `ai_daily_budget`, `upload_limit`, `chat_limit` |
 
 ## Endpoints
 
@@ -53,12 +53,18 @@ schema is at `/api/openapi.json`.
 | GET | `/api/contracts/{id}/pages` | `[{page_number, text, character_count}]` |
 | GET | `/api/contracts/{id}/pages/{n}/image` | PNG render of a PDF page |
 | GET | `/api/contracts/{id}/file` | Original file (attachment) |
-| GET | `/api/ai/provider` | Where this account's contracts would be sent: `{available, mode, label, model, reason}` |
+| GET | `/api/ai/provider` | Where this account's contracts would be sent: `{available, mode, label, model, chat_model, reason}` (`chat_model`: the model a new chat would use) |
 | GET | `/api/ai/settings` | Account AI settings (never includes the key; `has_api_key`, `api_key_hint`) |
 | PUT | `/api/ai/settings` | `{mode: "system"\|"openai"\|"custom", api_key?, base_url?, model?}`. Omit `api_key` to keep it, `""` to remove it |
 | POST | `/api/ai/settings/test` | Sends a tiny prompt (no contract data) to the configured provider |
 | POST | `/api/contracts/{id}/analyses` | `{consent: true}` → `202` queued run |
 | GET | `/api/contracts/{id}/analyses` | Runs for a contract, newest first |
+| GET | `/api/contracts/{id}/conversations` | Chats for a contract |
+| POST | `/api/contracts/{id}/conversations` | `{consent: true}` → new chat bound to the current provider/model |
+| GET | `/api/contracts/{id}/conversations/{cid}` | Chat with its messages |
+| DELETE | `/api/contracts/{id}/conversations/{cid}` | Deletes the chat and its messages |
+| POST | `/api/contracts/{id}/conversations/{cid}/messages/stream` | Same body and checks as below, answered as Server-Sent Events: `message` (`{user_message, assistant_message}` with the reply pending), `delta` (`{text}`: unverified answer text as it is generated), `done` (`{assistant_message}`: the stored, verified reply). Refusals (401/403/404/409/429) are ordinary HTTP errors sent before the stream opens. Closing the connection stops generation and stores the reply as failed with `"The answer was stopped before it finished."` |
+| POST | `/api/contracts/{id}/conversations/{cid}/messages` | `{content (≤ 2,000 chars), client_message_id}` → `{user_message, assistant_message}`. Assistant `answer`: `{answer_status, evidence, citations[{source_text, page_number, source_verified}], unverified_numbers}`. Re-sending the same `client_message_id` returns the stored result |
 | GET | `/api/analyses/{run_id}` | Run with per-module results (`output` follows `app/schemas/analysis_outputs.py`, plus `source_verified` on every quoted item) |
 
 ### Contract object

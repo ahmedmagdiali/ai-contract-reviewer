@@ -200,6 +200,87 @@ that uses a local Ollama.
 **Context size.** The whole contract is sent with page markers, up to `AI_MAX_INPUT_CHARS`.
 Longer contracts are refused with a clear message. Chunking or retrieval comes with Q&A (Phase 4).
 
+## Contract chat
+
+`POST /api/contracts/{id}/conversations` (with consent) creates a chat pinned to the account's
+provider and the chat model (`AI_CHAT_MODEL`, default `AI_MODEL`). Each message
+(`services/chat.py`) runs in three steps:
+
+```
+POST …/messages/stream (or …/messages for one JSON response)
+ │ auth, CSRF (middleware)
+ ▼
+prepare_message: one transaction, conversation row locked
+ │ ownership (owner + contract + conversation) · idempotency (client_message_id)
+ │ limits · provider unchanged since consent
+ │ route(question) ─ "social" ──► fixed reply stored, no AI call, nothing sent ──► done
+ │                ─ "standard" / "review"
+ │ context: pages (whole, or priority + coverage/ranking), last 12 turns, prompt
+ │ store question + pending reply
+ ▼
+generate_reply: no transaction held, single attempt, SDK retries off
+ │ provider.stream(...) ─ AnswerDelta ──► SSE "delta" (text only, unverified)
+ │                      ─ Generation (tokens, cached, reasoning)
+ │ disconnect / Stop ──► provider connection closed, reply stored as stopped
+ ▼
+verify and store: ground_output (quotes, pages, numbers) · evidence label · usage + cost
+ ▼
+SSE "done": the stored reply, exactly as GET /conversations/{id} returns it
+```
+
+**Routing** (`contract_chat/routing.py`) is deliberately narrow:
+- *social*: the whole message is a greeting, "how are you" or thanks (exact phrases, Arabic and
+  English). Answered from a fixed list in the message's language; "ok", "yes" and greetings with
+  a question still go to the model.
+- *review*: a whole-contract review, summary or risk overview. More reasoning
+  (`AI_CHAT_REASONING_EFFORT_COMPLEX`) and page selection that covers the whole document.
+- *standard*: everything else. General questions, drafting and follow-ups keep the contract and
+  history, because they often relate to it ("is there one in my contract?"). With prompt caching,
+  the contract costs about $0.0001 per message after the first (measured, see the evaluation).
+
+The model declares each reply's kind (`conversational`, `general`, `contract`, `mixed`):
+- Greetings, general knowledge and drafting need no citation; general replies are labelled.
+- Contract and mixed replies are labelled supported, unsupported, not stated or uncertain.
+- Their numbers are compared with the contract and the user's messages.
+
+**Streaming.** The provider streams strict-schema JSON. The `answer` field comes first, so its
+text is read from the partial JSON (`openai_provider.stream`) and forwarded as `delta` events.
+Citations are never streamed: they are verified after generation and appear only in `done`. The UI
+shows streamed text as "writing", with no evidence badge or sources. Providers without streaming
+(or `AI_CHAT_STREAMING=false`) produce one `delta` with the whole answer.
+
+**Provider options** (`GenerationOptions`): reasoning effort and an output ceiling, sent to the
+OpenAI API only. A value a model refuses (400 naming the parameter, which is not billed) is
+replaced by its equivalent (`minimal`↔`none`) or dropped, and remembered per model for the
+process. Compatible endpoints get exactly the request they got before.
+
+**Context:**
+- **Contract text:** sent whole up to 60,000 characters. Over that:
+  1. *Priority pages*, sent in full: the pages cited by the previous answer (follow-ups) and, for
+     reviews, the pages cited by the latest completed analysis (`contract_chat/analysis_map.py`).
+     These are verified citations only, ordered by severity; the analysis is ignored if the
+     contract was re-extracted after it ran. The analysis only chooses pages: the text sent is
+     the original page text, and the chat's own quotes are verified again.
+  2. *Broad questions*: whole-contract reviews cover every legal concept, and focused reviews
+     ("مخاطر الدفع") the concepts asked about. Each gets the strongest page for each concept
+     (renewal, termination, payment, liability…).
+  3. Then the pages that best match the question: Arabic-aware term matching (prefix stemming,
+     Arabic-Indic digits) and concept wordings (formal, Gulf, English). Then the remaining pages in
+     order.
+  Whole pages only. No index or cache, nothing to purge. The note in the prompt lists the pages
+  sent and forbids concluding that a clause is absent. Measured in
+  `scripts/chat-eval/LONG_ARABIC_RELIABILITY_REPORT.md`: 99% of needed clauses in context without
+  an analysis (previously 67%).
+- **History:** the last 12 completed turns (≤ 12,000 characters), with the pages each answer
+  cited, so follow-ups like "what if that happens after two months?" resolve.
+- **Prompt:** the system message is constant (`contract_chat/prompting.py`); everything else is
+  labelled data, followed by the reply language detected from the question's script.
+
+Chat runs in the API (not the worker): it is interactive and single-call, and idempotency keys
+make client retries safe. Usage per answer (route, model, effort, tokens, time to first text,
+total time, estimated cost) is stored on the message, and prices come from
+`services/ai/pricing.py` and `AI_MODEL_PRICES`.
+
 ## Key technical decisions
 
 | Decision | Why | Revisit when |
@@ -214,6 +295,8 @@ Longer contracts are refused with a clear message. Chunking or retrieval comes w
 | Synchronous extraction, background AI analysis | Extraction takes seconds and is deterministic; AI calls are slow and rate-limited | — |
 | DB-backed job table instead of Celery/Redis | One less service to run and back up; SKIP LOCKED allows several workers | Very high job throughput |
 | One structured call per module | Modules stay independent, testable and individually retryable; partial results survive one failure | Token cost matters more than isolation (merge modules) |
+| Chat in the API with idempotency keys, streamed over SSE (not the job queue) | One call per message, interactive; first text in ~2–4 s; retries return the stored result, so no duplicate charges | Answers regularly exceed the request timeout |
+| Deterministic replies only for exact greetings/thanks; no general-question classifier | A misrouted question loses the contract or the conversation; with prompt caching the contract costs ~$0.0001 per message | Measured misrouting is rare and context costs dominate |
 | Server-side quote verification | "Never invent clauses" is enforced, not just prompted | — |
 | OpenAI Chat Completions API for every provider | The widest compatibility (OpenAI, Ollama, LM Studio, vLLM, OpenRouter); strict schema with JSON-mode fallback | A provider needs features only its native API has |
 | Passwordless sign-in with emailed 6-digit codes | No passwords to store, reuse or reset; registration doubles as email verification | Users need offline/2FA options (passkeys) |

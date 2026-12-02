@@ -18,12 +18,13 @@ Contract Q&A is next. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 | Available now | Planned |
 | --- | --- |
-| Passwordless sign-in with emailed one-time codes | Ask questions about a contract, with citations (Phase 4) |
-| PDF & DOCX upload with content validation | Highlighting quotes on the page image |
+| Passwordless sign-in with emailed one-time codes | Highlighting quotes on the page image |
+| PDF & DOCX upload with content validation | OCR for scanned PDFs |
 | Per-page text extraction, scanned-PDF detection | |
 | AI analysis: summary, risks, obligations, payments, dates, clauses, missing clauses | |
 | Source-verified quotes linked to pages; explicit consent before sending | |
 | Per-account AI provider: default, own OpenAI key, or own OpenAI-compatible model | |
+| Contract chat: questions answered from the contract with verified, page-linked quotes | |
 | Dashboard, contracts list, contract details | OCR, passkeys, S3 storage (Phase 5) |
 | Document viewer: extracted text + rendered PDF pages | |
 | Arabic / English UI with RTL | |

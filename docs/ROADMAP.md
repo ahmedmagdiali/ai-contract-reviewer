@@ -36,12 +36,24 @@ Delivered together with the Phase 3 modules:
 - Highlighting cited text on the rendered page (PyMuPDF `search_for` → bounding boxes)
 - History of analyses per contract
 
-## Phase 4 — Ask Your Contract
+## Phase 4 — Ask Your Contract ✅
 
-- PostgreSQL full-text index over `contract_pages`
-- Q&A endpoint returning an answer plus cited page numbers and quotes; "not found in the
-  contract" when unsupported
-- Conversation history per contract
+- Chat per contract with explicit consent, pinned to the consented provider/model
+- Answers with verbatim citations verified against the extracted pages; "not stated" and
+  "uncertain" statuses; unsupported answers labelled
+- Relevant-page selection for long contracts, bounded history, idempotent sends, rate limits
+- Security requirements and their tests: see SECURITY.md ("Contract chat")
+- Optimisation (Nov 2026): streamed answers with Stop, greetings without an AI call, configurable
+  chat model and reasoning effort, usage and cost per message, analysis-guided coverage for long
+  contracts. See [CHAT_MODEL_EVALUATION.md](CHAT_MODEL_EVALUATION.md)
+
+**Chat follow-ups** (measured need, not yet built):
+- Long-contract reviews read page openings where no analysis exists. Retrieve whole clauses
+  instead (paragraph-level selection), or offer to run an analysis first
+- gpt-6-luna misses the auto-renewal notice in Arabic long-contract reviews. Track it with the
+  evaluation set and re-check when models change
+- Optional `prompt_cache_key` per contract (OpenAI) to cache the first message of a chat
+- A usage view for operators (the data is in `chat_messages`; see DEPLOYMENT.md)
 
 ## Phase 5 — Hardening and growth
 

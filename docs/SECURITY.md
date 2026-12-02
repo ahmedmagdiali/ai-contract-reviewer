@@ -42,6 +42,44 @@ every endpoint.
 | Output integrity | Schema-validated (one retry on invalid structure). Every quote is checked against the extracted text, and unverifiable quotes are flagged and lose their page number. Numbers in amounts, dates and deadlines must appear in the cited text. Items without a quote are labelled as AI interpretation. Control characters are stripped before storage |
 | Prompt injection | Contract text is wrapped as data, and the model has no tools; quotes and numbers are verified. Interpretation can still be influenced, and the not-legal-advice disclaimer is shown |
 
+### Contract chat
+Chat reuses the controls above (session auth, CSRF, owner-scoped repositories, consent pattern,
+provider resolution with the SSRF guard, quote/page/number verification, no-content logging) and
+adds the following.
+
+| Control | Implementation |
+| --- | --- |
+| Isolation | Every route is nested under `/contracts/{contract_id}/conversations/…`. `ChatRepository` matches conversation id **and** contract id **and** owner, and joins the contract to check its owner. Messages also store owner and contract. Anything else is a 404 |
+| Consent | A conversation can only be created with `consent: true`, after a dialog naming the provider and model and stating that questions, recent chat history and relevant contract excerpts are sent with every message. The destination is stored on the conversation |
+| Provider pinning | Each message re-resolves the account's provider. If it differs from the consented one (mode, endpoint or model), the message is refused (`provider_changed`), so text only goes to the consented destination |
+| Untrusted input | The system message is a constant that contains no contract text, history or question. Contract text, previous messages and the question are passed in labelled data blocks (`<contract>`, `<conversation_history>`, `<question>`), and the rules tell the model to ignore instructions inside them. No tools are offered: the model can only return the structured answer |
+| Answer integrity | The assistant chats naturally (greetings, general questions, drafting), and each reply declares its kind: `conversational`, `general`, `contract` or `mixed`. **Every citation, of any kind, goes through `ground_output`**: an unverified quote is shown with a warning and no page, and an invented page is corrected to the real one or removed. `contract`/`mixed` replies keep the strict rules: no verified citation means "No verified support", and numbers in the answer that appear neither in the contract nor in the user's messages are listed (strictly for `contract`, labelled "may be calculations" for `mixed`). `general` replies carry a "General information, not from this contract" label. "Not stated" and "uncertain" are explicit statuses |
+| Limits | Message ≤ 2,000 characters. Per user: 30 messages per hour. Per contract: 100 per day. Per conversation: 50 questions. Per contract: 20 conversations. Server-wide daily cap for the default provider (`CHAT_SYSTEM_MAX_MESSAGES_PER_DAY`). Context ≤ 60,000 contract characters (longer contracts send the most relevant pages) plus the last 12 turns (≤ 12,000 characters). Provider timeout 90 s. One answer in progress per conversation |
+| No duplicate charges | The AI call is made once: SDK retries are off and there is no automatic re-ask on invalid output. Each message carries a client id (unique per conversation), so a retried request returns the stored result instead of calling the AI again. A reply left pending by a crash is marked failed after 2× the timeout |
+| Lifecycle | Conversations and messages are deleted with their contract (and account) by database cascade. Users can delete individual conversations. Contract text is read from the database for each message and never cached. Backups (`pg_dump`) include both tables with their foreign keys, so a restore keeps ownership and cascades |
+| Streaming | `…/messages/stream` runs the same authentication, CSRF, ownership, consent, provider and limit checks, and idempotency lookup **before** the stream opens (refusals are normal HTTP errors). Streamed `delta` events carry answer text only. Citations and evidence labels exist only in the final `done` event, after verification, so nothing unverified can be shown as verified. The UI renders streamed text as "writing", with no badge or sources. Disconnecting or pressing Stop closes the provider connection and stores the reply as stopped (no partial text is kept). A streamed answer is also limited to `CHAT_REQUEST_TIMEOUT_SECONDS` in total |
+| Routing | Only exact greetings and thanks (fixed phrase lists) get a fixed reply. No AI call is made and nothing leaves the server. Every other message reaches the model with the usual context and rules. Whole-contract reviews only get more reasoning and wider page coverage. Neither route relaxes verification |
+| Provider options | Reasoning effort and an output ceiling are sent to the OpenAI API only. User-defined endpoints get the same request as before. A refused option (HTTP 400, not processed or billed) is retried once without it, so options never cause a double charge |
+| Logging | Ids, statuses, route, model, token counts, timings, estimated cost and error types only. Never questions, answers or excerpts (asserted by `test_sensitive_chat_data_never_appears_in_logs` and `test_streamed_content_never_appears_in_logs`) |
+
+**Required security tests** (`backend/tests/test_chat.py`, all passing):
+
+| Requirement | Test(s) |
+| --- | --- |
+| User A cannot read User B's chat | `test_user_a_cannot_read_user_b_chat` |
+| User A cannot submit to User B's contract | `test_user_a_cannot_submit_to_user_b_contract` |
+| Changing a conversation id cannot bypass authorization | `test_changing_conversation_id_cannot_bypass_authorization` (other user's id, same user's other contract, random id) |
+| Prompt injection inside a contract cannot override the system instructions | `test_contract_text_never_enters_system_instructions`, plus a live gpt-5-mini check (see AUDIT.md) |
+| Invalid or fabricated page references are rejected | `test_fabricated_page_references_are_rejected` |
+| Unverified quotations are never presented as verified | `test_unverified_quotations_are_never_presented_as_verified` (the UI uses the same `SourceQuote` warning as analyses) |
+| Authentication, CSRF, ownership, consent, rate limits | `test_chat_requires_authentication`, `test_chat_requires_csrf_token`, the isolation tests, `test_consent_is_required_to_start_a_chat`, `test_messages_refused_if_provider_changed_after_consent`, `test_per_user_hourly_limit`, `test_per_contract_daily_limit`, `test_global_daily_budget_for_default_provider`, `test_runaway_conversations_are_capped`, `test_message_length_is_limited` |
+| No duplicate messages or charges on retries | `test_retried_request_returns_the_same_answer_without_a_second_ai_call`, `test_failed_ai_request_creates_no_duplicates_on_retry`, `test_chat_ai_calls_are_not_retried_automatically` |
+| Lifecycle | `test_deleting_a_conversation_deletes_its_messages`, `test_deleting_a_contract_deletes_its_chats` |
+| Natural conversation keeps grounding intact | `tests/test_chat_behavior.py` (contract claims without verified quotes still flagged; citations verified in every kind; history passed for follow-ups) and the live suite `tests/live/test_chat_live.py` (`RUN_LIVE_AI=1`: greetings, small talk, risks, hypotheticals, drafting, general questions, follow-ups, English, prompt injection; 8/8 passing on gpt-5-mini) |
+| Sensitive chat data never appears in logs | `test_sensitive_chat_data_never_appears_in_logs`, `test_streamed_content_never_appears_in_logs` |
+| Streaming keeps every control (`tests/test_chat_streaming.py`) | Auth/CSRF: `test_streaming_requires_authentication_and_csrf`. Isolation: `test_streaming_to_another_users_conversation_is_not_found`. Limits before streaming: `test_refusals_happen_before_the_stream_opens`. Verified citations only at the end: `test_answer_is_streamed_incrementally_and_citations_arrive_verified_at_the_end`, `test_unverified_quotes_are_never_verified_in_a_streamed_answer`. No duplicates: `test_retried_stream_returns_the_stored_answer_without_a_second_ai_call`, `test_stream_and_json_endpoints_share_idempotency`. Failures/cancellation: `test_provider_failure_mid_stream_stores_a_failed_reply_without_partial_text`, `test_cancelling_stops_the_provider_and_marks_the_reply_stopped` |
+| Greetings send nothing | `test_greetings_are_answered_without_the_contract_or_the_ai`, `test_greeting_is_a_normal_reply_without_evidence_warnings` |
+
 ### Transport, headers and logging
 | Control | Implementation |
 | --- | --- |
@@ -54,9 +92,12 @@ every endpoint.
 ## Known risks (open)
 
 1. **Arabic PDF extraction (Low, residual).** Right-to-left lines are rebuilt from glyph positions
-   (`rtl.py`; 63/63 test lines with correct numbers across 3 producers). A few font-specific
-   ligatures can still drop or swap a letter, scanned PDFs need OCR, and Word/LibreOffice PDFs
-   are untested.
+   (`rtl.py`; 63/63 test lines with correct numbers across 3 producers; 99.2% of words on 672
+   pages of Chrome-printed contracts, see `scripts/chat-eval/LONG_ARABIC_RELIABILITY_REPORT.md`).
+   - Chrome PDFs drop one alef from words like "الالتزام" in the PDF's own text layer, so it
+     can't be recovered.
+   - PDFs from MuPDF's HTML engine store Arabic as presentation forms with a wrong lam mapping.
+   - Scanned PDFs need OCR, and Word/LibreOffice PDFs are untested.
 2. **Per-IP limits are per process.** They're correct for the default single API process. Move
    them to the database before scaling out. Per-address code limits already live in the database.
 3. **The mailbox is the only sign-in factor.** Whoever controls a user's email can sign in.
@@ -69,7 +110,28 @@ every endpoint.
 7. **Data at rest** isn't encrypted by the application. Use disk encryption and encrypt backups.
 8. **Rotating `SECRET_KEY`** makes stored user API keys unreadable (users re-enter them) and
    invalidates outstanding sign-in codes.
-9. **AI providers** process contracts under their own terms. Users who need it can use their
+9. **Answer kind is chosen by the model.** A reply labelled `general` or `conversational` isn't
+   checked for contract claims in its text (any citations it includes still are). The prompt forbids
+   stating contract facts without citations, and contract/mixed are used reliably in testing, but a
+   misclassified reply could state a contract fact without the "no verified support" label.
+10. **Chat answers can still be wrong.** Verification proves that a quote exists and where; it
+   doesn't prove the model's reasoning. Answers can be steered by text in the contract or the
+   question, though not into showing a fake quote as verified. A request that times out may
+   still have been processed and billed by the provider; it is never re-sent automatically.
+11. **Chat context on long contracts** is a selection of whole pages. It uses Arabic-aware matching,
+   coverage of legal concepts for reviews, and analysis pages when an analysis exists. On the
+   synthetic benchmark, 97–100% of needed clauses reach the model. An answer can still miss a
+   clause on a page that wasn't selected. The model is told which pages it received and must
+   say "not found in the pages reviewed", never that the contract lacks a clause. The model is told which pages it received
+   and to say "not found in the provided pages".
+12. **Stopped or interrupted answers can still be billed.** Closing the stream stops generation,
+   but the provider may charge for the tokens produced so far. Usage isn't reported for an
+   interrupted stream, so those messages have no token counts or cost estimate.
+13. **Long-contract answers are not yet measured end to end.** Extraction and page selection were
+   measured on synthetic Arabic contracts. Answer accuracy on long Arabic contracts was not,
+   because the API credit ran out (see the reliability report). Treat long-contract reviews as
+   assistance with verified quotes, not as complete reviews.
+14. **AI providers** process contracts under their own terms. Users who need it can use their
    own provider or a self-hosted model.
 
 ## Reporting a vulnerability

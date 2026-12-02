@@ -54,6 +54,14 @@ All settings are environment variables (see `.env.example`; full list in
 | `AI_MAX_RUNS_PER_USER_PER_DAY` | `20` | Per-user cost control |
 | `AI_SYSTEM_MAX_RUNS_PER_DAY` | `200` | **Server-wide** daily cap on analyses billed to `OPENAI_API_KEY` (≈ $10–25/day at most on gpt-5-mini). Your spending ceiling with open registration |
 | `AI_MAX_INPUT_CHARS` | `300000` | Longer contracts are refused |
+| `CHAT_MAX_USER_MESSAGES_PER_HOUR` / `CHAT_MAX_MESSAGES_PER_CONTRACT_PER_DAY` | `30` / `100` | Chat rate limits (stored in the database, so they hold across processes) |
+| `CHAT_SYSTEM_MAX_MESSAGES_PER_DAY` | `1000` | Server-wide daily cap on chat answers billed to `OPENAI_API_KEY` (≈ $1–10/day at most) |
+| `CHAT_CONTEXT_MAX_CHARS` / `CHAT_REQUEST_TIMEOUT_SECONDS` | `60000` / `90` | Contract text per question; AI timeout per answer (also the limit on a streamed answer's total time) |
+| `AI_CHAT_MODEL` | — (= `AI_MODEL`) | Model for **new** chats on the default provider. Existing chats keep the model named in their consent. See [CHAT_MODEL_EVALUATION.md](CHAT_MODEL_EVALUATION.md) |
+| `AI_CHAT_REASONING_EFFORT` / `AI_CHAT_REASONING_EFFORT_COMPLEX` | `low` / `medium` | Reasoning for ordinary answers / whole-contract reviews. Sent to the OpenAI API only; a value a model refuses is replaced by its equivalent (`minimal`↔`none`) or dropped. Empty = model default |
+| `AI_CHAT_MAX_OUTPUT_TOKENS` | `8000` | Output ceiling per chat answer, reasoning included (cost guard, not a length target). `0` = none |
+| `AI_CHAT_STREAMING` | `true` | Stream answers from the provider. `false` = one request; the UI then shows the answer when complete |
+| `AI_MODEL_PRICES` | built-in list | JSON prices (USD per 1M tokens: `input`, `cached_input`, `output`) for the per-message cost estimate, merged over `backend/app/services/ai/pricing.py`. **Update when the provider changes prices**; unknown models get no estimate |
 | `AI_ALLOW_PRIVATE_ENDPOINTS` | `false` in production | Allow users' custom endpoints on private/local addresses (trusted installs only) |
 | `LOG_LEVEL` | `INFO` | |
 
@@ -148,3 +156,19 @@ failed after 15 minutes (`AI_JOB_TIMEOUT_SECONDS`), and the user can run it agai
 - [ ] Full-disk encryption or encrypted volume for Docker data
 - [ ] Automated, encrypted, off-site backups, with a restore you have actually tested
 - [ ] Unattended security updates for the host OS
+
+## Chat streaming and usage
+
+Chat answers are streamed as Server-Sent Events (`…/messages/stream`). The bundled Caddy config
+passes them through unchanged (verified with `caddy:2.10-alpine`: events arrive as generated, not
+compressed). Behind another proxy, disable response buffering for that path (nginx:
+`proxy_buffering off;` — the API also sends `X-Accel-Buffering: no`).
+
+Each assistant message stores its route, model, reasoning effort, input/cached/output/reasoning
+tokens, time to first text, total time and estimated cost (`chat_messages`; no content). Example:
+
+```sql
+SELECT date_trunc('day', created_at) AS day, model, route, count(*),
+       round(avg(ttft_ms)) AS ttft_ms, round(avg(duration_ms)) AS ms, sum(cost_usd) AS usd
+FROM chat_messages WHERE role = 'assistant' GROUP BY 1, 2, 3 ORDER BY 1 DESC;
+```

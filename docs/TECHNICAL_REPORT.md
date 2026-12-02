@@ -1,297 +1,277 @@
 # Technical Report — AI Contract Reviewer
 
-*Status as of 29 November 2026. A later production-readiness audit fixed 18 issues, mitigated 2, and changed
-some behaviour (limits, extraction, verification); see [AUDIT.md](AUDIT.md), which supersedes
-the testing and security sections below where they differ.*
+*Status as of 29 November 2026, commit `fa1e9dd`. This report covers the whole project to date.
+Detailed evidence for every security and reliability finding is in [AUDIT.md](AUDIT.md).*
 
 ## 1. Summary
 
 AI Contract Reviewer is a self-hostable, open-source web application. A user uploads a PDF or
-Word contract and the AI analysis returns:
+Word contract and gets an AI review: a summary, risky terms rated by severity, obligations,
+payments and penalties, important dates, key clauses, and missing clauses. Every finding is
+linked to the page it came from, and every quote is checked against the document. The
+interface is in Arabic and English, with full right-to-left support.
 
-- a summary;
-- risky terms, rated by severity;
-- obligations;
-- payments and penalties;
-- key dates and renewal terms;
-- the important clauses;
-- clauses that are missing.
+| Stage | Commit | Delivered |
+| --- | --- | --- |
+| 1. Foundation | `abc1662` | FastAPI backend + Next.js frontend, PostgreSQL schema and migrations, accounts, secure upload, per-page PDF/DOCX text extraction, dashboard, document viewer, Docker/Caddy deployment, backup/restore, CI, documentation |
+| 2. Sign-in and AI | `cdedf21` | Passwordless sign-in with emailed codes; 7 AI analysis modules; background worker; quote verification; results page; per-account AI provider choice |
+| 3. Audit | `80e7ae7` | Production-readiness audit: 1 Critical and 12 High issues fixed, plus Medium/Low hardening |
+| 4. Arabic PDFs | `fa1e9dd` | Arabic PDF lines rebuilt from glyph positions; the last open High finding closed |
+| 5. Contract chat | (this change) | Ask questions about a contract; answers with verified, page-linked quotes; built to the section 10 security requirements |
 
-Every finding is linked to the page it came from. The interface is in Arabic and English, with
-full right-to-left support.
-
-Three stages were built in this session:
-
-| Stage | Delivered |
+| Measure | Value |
 | --- | --- |
-| 1. Foundation | Backend + frontend scaffolding, PostgreSQL schema and migrations, accounts, secure upload, PDF/DOCX text extraction per page, dashboard, contract list, document viewer, Docker/Caddy deployment, backup/restore, CI, documentation |
-| 2. Email sign-in | Passwords replaced by 6-digit one-time codes sent through your SMTP server (Hostinger). Registration doubles as email verification |
-| 3. AI analysis | 7 analysis modules on OpenAI, a background worker, quote verification against the document, results page, explicit consent before sending, and per-account choice of AI provider (system key / own OpenAI key / own OpenAI-compatible model) |
-
-Size: about 3,700 lines of backend Python (62 files), 1,300 lines of backend tests, and 4,300
-lines of frontend TypeScript (55 files, excluding generated UI primitives). There are 3
-database migrations.
+| Backend code | about 4,400 lines of Python in 64 files |
+| Backend tests | **196 tests (all passing)** |
+| Frontend code | about 4,400 lines of TypeScript in 55 files (excluding generated UI primitives) |
+| Database migrations | 4 |
 
 ## 2. Architecture
 
 ```
 Browser ──HTTPS──▶ Caddy ──/api/*──▶ FastAPI (API) ──▶ PostgreSQL
-                     │                  │
+                     │                  │   └──▶ child process: PDF/DOCX parsing (time/memory limits)
                      └──/*──▶ Next.js   └──▶ /data/storage (uploaded files)
 
                  Worker (python -m app.worker) ──▶ PostgreSQL (job queue)
-                                              └──▶ AI provider (OpenAI / user's own / local)
+                                              └──▶ AI provider (OpenAI / user's own key / user's own model)
 ```
 
-- **Modular monolith.** One API, one worker process (same codebase), one frontend and one
-  database. There is no Redis, Celery or vector database.
-- **Single origin.** Caddy routes `/api` to FastAPI and everything else to Next.js. The session
-  can therefore be an `HttpOnly` cookie, with no tokens in JavaScript and no CORS.
-- **Job queue in PostgreSQL.** Analysis runs are rows that the worker claims with
-  `SELECT … FOR UPDATE SKIP LOCKED`. Jobs survive restarts, and several workers can run in parallel.
+- **Modular monolith:** one API, one worker (same codebase), one frontend, one database. No
+  Redis, Celery or vector database.
+- **One origin:** Caddy sends `/api` to FastAPI and everything else to Next.js. The session lives
+  in an `HttpOnly` cookie, so there are no tokens in JavaScript and no CORS.
+- **Job queue in PostgreSQL:** analysis jobs are rows claimed with `FOR UPDATE SKIP LOCKED`, so
+  they survive restarts.
+- **Isolated document parsing:** untrusted files are parsed in a short-lived child process, so a
+  malicious file can't hang or crash the API.
 
-### Technology
+**Stack:**
+- **Backend:** Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2.1, Alembic, psycopg 3, PyMuPDF,
+  python-docx, OpenAI SDK, cryptography.
+- **Frontend:** Next.js 16, React 19, TypeScript, Tailwind 4, shadcn/ui, TanStack Query,
+  React Hook Form, Zod.
+- **Infrastructure:** Docker Compose, Caddy (automatic HTTPS), PostgreSQL 17.
 
-| Layer | Stack |
-| --- | --- |
-| Backend | Python 3.13, FastAPI 0.165, Pydantic 2.14, SQLAlchemy 2.1, Alembic 1.20, psycopg 3, PyMuPDF 2.2, python-docx 1.2, OpenAI SDK 3.60, cryptography 50 |
-| Frontend | Next.js 16.4 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui (Radix, RTL), TanStack Query 5, React Hook Form 7, Zod 4 |
-| Infrastructure | Docker, Docker Compose, Caddy 2.10 (automatic HTTPS), PostgreSQL 17 |
-
-### Backend layout
-
-```
-app/api/routes/          HTTP handlers only (auth, contracts, analysis, health, config)
-app/services/            Business logic: auth, contracts, analysis, email, rate limiting
-app/services/ai/         Provider interface, OpenAI-compatible provider, fake provider, resolver, URL guard
-app/services/contract_analysis/  7 modules, prompts, quote verification (grounding), engine
-app/services/document_processing/ Validation, text extraction, PDF page rendering
-app/repositories/        Database queries (every contract query is filtered by owner)
-app/models/ app/schemas/ SQLAlchemy models, Pydantic schemas
-app/worker.py            Background analysis worker
-```
-
-### Database
+**Database:**
 
 | Table | Purpose |
 | --- | --- |
-| `users` | Email, name, language, `email_verified_at` (no passwords) |
-| `user_sessions` | Server-side sessions; only a SHA-256 hash of the token is stored |
-| `login_codes` | One-time email codes (HMAC hash), attempts, expiry, pending registration data |
-| `contracts` | File metadata, storage key, SHA-256, extraction status |
-| `contract_pages` | Extracted text, one row per page |
-| `user_ai_settings` | Account's AI provider choice; API key encrypted |
-| `analysis_runs` | One analysis = one job: status, provider/model snapshot, consent time |
-| `analysis_results` | Output per module (JSONB), token usage, timings, errors |
+| `users` | Email, name, language, verified-at (no passwords) |
+| `user_sessions` | Server-side sessions; only the token's hash is stored |
+| `login_codes` | One-time email codes (keyed hash), attempts, expiry |
+| `contracts` / `contract_pages` | File metadata; extracted text per page |
+| `user_ai_settings` | Each account's AI provider; API keys encrypted |
+| `analysis_runs` / `analysis_results` | One analysis per row (also the job queue); results per module, token usage |
 
 ## 3. Features
 
-### Accounts and sign-in
-- Passwordless: email → 6-digit code → session. Registration creates the account only after
-  the code is verified.
-- Codes expire after 10 minutes and work once. A new code replaces the previous one. One code per
-  60 s and 5 per hour are allowed per address, 5 wrong guesses lock a code, and there are
-  per-IP limits.
-- The response is the same whether or not an account exists, and email is sent after the
-  response, so attackers can't discover which emails are registered.
-- Emails are bilingual (HTML + text) and sent through SMTP (implicit TLS on port 465 or STARTTLS).
+**Accounts:**
+- Sign-in is passwordless: email → 6-digit code → session. Registration creates the account
+  only after the code is verified.
+- Codes expire after 10 minutes and work once. A new code replaces the old one.
+- Guessing is capped at 5 per code and 15 per address per day.
+- Responses never reveal whether an email has an account.
+- Sign-up can be closed with `ALLOW_REGISTRATION=false`.
 
-### Contracts
+**Contracts:**
 - **Upload:** PDF or DOCX up to 20 MB, with a progress bar. The type is detected from the file
-  content, not the extension. There are limits for page count and DOCX "zip bombs".
-- **Text extraction:** per page. Scanned PDFs are detected and labelled, password-protected
-  PDFs are refused with a clear reason, and extraction can be retried.
-- **Viewer:** shows extracted text or a rendered image of the PDF page, with page navigation.
-  The page number is part of the link (`?page=N`).
-- **Other:** download the original, delete, and a dashboard with statistics.
+  content, not the extension.
+- **Quotas:** 500 MB storage and 50 uploads per day per account.
+- **Text extraction, per page:**
+  - **PDF:** reading order follows the file, so multi-column layouts stay correct. Arabic
+    right-to-left lines are rebuilt from glyph positions.
+  - **Word:** includes tracked insertions, content controls, nested tables, text boxes,
+    headers/footers and footnotes.
+  - Scanned and password-protected PDFs are detected and explained.
+- **Viewer:** extracted text or a rendered image of each page, with page navigation.
 
-### AI analysis
-- 7 independent modules: **Summary, Risks, Obligations, Payments, Important dates, Key clauses,
-  Missing clauses.**
-- Structured output: each module has a strict JSON schema, validated with Pydantic.
-- **Quote verification.** The server checks every quote the AI cites against the extracted
-  text. Matching ignores spacing, punctuation and Arabic diacritics.
-  - Verified quotes link to their page, corrected if the model named the wrong page.
-  - Quotes that can't be found are shown with a warning and no page number.
-- Facts ("What the contract says") are shown separately from interpretation ("AI
-  interpretation", "Suggested action"). Anything not stated in the contract is shown as "Not stated".
-- **Consent:** before anything is sent, a dialog names the exact provider and model. The
-  backend requires `consent: true` and records the destination and time.
-- **Results page:**
-  - overall risk level, and risk counts by level (Critical / High / Medium / Low) with filters;
-  - one section per module;
-  - history of previous analyses;
-  - the page updates by itself while an analysis is running.
-- **Analysis language:** follows the user's language (Arabic or English). Quotes stay in the
-  contract's original language.
-- **Limits:** one running analysis per contract, 20 analyses per user per day, and contracts
-  over 300,000 characters are refused.
+**AI analysis:**
+- **7 modules:** Summary, Risks, Obligations, Payments, Important dates, Key clauses, Missing clauses.
+- **Checking the AI's work:**
+  - every quote must exist in the document, or it's flagged and gets no page number;
+  - every number in amounts, dates and deadlines must appear in the cited text;
+  - findings with no quote are labelled as AI interpretation.
+- **Display:** facts ("What the contract says") are shown separately from interpretation and
+  suggested actions. Risks are grouped as Critical, High, Medium and Low, with filters. Each
+  quote links to its page. Previous analyses are kept as history.
+- **Consent:** nothing is sent to an AI provider until the user confirms a dialog naming the
+  provider and model.
+- **Language:** output follows the user's language. Quotes stay in the contract's language.
 
-### Per-account AI provider
-| Mode | Behaviour |
-| --- | --- |
-| Default | Uses the server's `OPENAI_API_KEY` (your key), model `gpt-5-mini` |
-| My OpenAI key | The user's key, encrypted at rest (Fernet), never shown again (only the last 4 characters) |
-| My own model | Any OpenAI-compatible endpoint (Ollama, LM Studio, vLLM, OpenRouter, Azure…) with URL + model + optional key |
+**Contract chat:**
+- Ask questions about one contract and get answers with verbatim quotes, each verified against
+  the document and linked to its page.
+- Answers are labelled: supported by the contract, not stated, uncertain, or no verified support.
+- Consent names the provider; messages are refused if the provider changes afterwards.
+- Answers come in the language of the question.
 
-A **Test connection** button sends a tiny prompt with no contract data. For endpoints entered
-by users, private and internal network addresses are blocked unless the operator enables them.
-This stops users from making the server call internal services (SSRF).
+**AI provider per account:**
+- the server's OpenAI key (default, `gpt-5-mini`);
+- the user's own OpenAI key, stored encrypted;
+- the user's own OpenAI-compatible model (Ollama, LM Studio, vLLM, OpenRouter…), with
+  protection against requests to internal network addresses.
 
-## 4. Security and privacy
+## 4. Security
 
-| Area | Control |
-| --- | --- |
-| Sessions | 256-bit token in an `HttpOnly` + `SameSite=Lax` + `Secure` cookie; only its hash is stored; revoked on logout |
-| CSRF | Double-submit token on every state-changing request |
-| Access control | All contract and analysis queries are filtered by owner. Other users get **404**, tested on every endpoint |
-| Uploads | Content-based type detection, size limit checked while streaming and again at Caddy, zip-bomb guard, server-generated file names, files `0600` |
-| Secrets | `.env` only (git-ignored); user API keys encrypted; SMTP and OpenAI keys are never in the repository |
-| Logging | JSON logs with ids, status codes and timings only. No contract text, codes, keys or AI output |
-| AI | Consent before sending, verification of every quote, contract text treated as data, safe error messages (keys never echoed) |
-| Headers | HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` |
+All of these controls are implemented and tested (details in [SECURITY.md](SECURITY.md)):
 
-Known open items are listed in `docs/SECURITY.md`. They include:
-- no Content Security Policy header yet;
-- per-IP limits are counted separately in each process;
-- DNS rebinding remains a residual risk for custom AI endpoints;
-- email delivery is not retried if SMTP fails.
+- **Accounts and access:** server-side sessions in `HttpOnly`/`Secure`/`SameSite` cookies, CSRF
+  tokens, and ownership checks on every query (other users' data returns 404).
+- **Uploads and parsing:** content-based file validation, a zip-bomb guard, isolated parsing, and
+  a memory-safe page renderer.
+- **AI and cost:**
+  - protection against server-side request forgery, including DNS rebinding and redirects;
+  - encrypted user API keys;
+  - a server-wide daily cap on AI spend.
+- **Transport, logs and config:**
+  - HTTPS with HSTS and a Content Security Policy;
+  - logs contain no contract text, codes or keys (verified on a full production run);
+  - production refuses unsafe configuration (weak secret, insecure cookies, console email, fake AI).
 
-## 5. Testing
+**Audit results** ([AUDIT.md](AUDIT.md)): 29 findings.
+
+| Severity | Found | Fixed | Mitigated | Open |
+| --- | --- | --- | --- | --- |
+| Critical | 1 | 1 | – | – |
+| High | 13 | **13** | – | – |
+| Medium | 10 | 4 | 1 | 5 |
+| Low | 5 | 1 | – | 4 |
+
+The open Medium items:
+- per-IP limits are per process;
+- sign-in emails aren't retried;
+- scanned pages inside text PDFs are skipped silently;
+- page rendering isn't process-isolated;
+- someone who knows an address can trigger the sign-in lockout for it.
+
+## 5. Testing and verification
 
 | Check | Result |
 | --- | --- |
-| Backend unit + API tests (pytest, real PostgreSQL) | **117 passed** |
-| Migrations: upgrade → downgrade → upgrade, plus `alembic check` | Passed for all 3 revisions |
-| Frontend: ESLint, TypeScript, production build | Passed |
-| Browser end-to-end (Playwright + Chrome), dev and Docker stack | Passed: registration with code, upload, viewer, Arabic/RTL, delete, logout, analysis with consent, risk filter, page links, settings |
-| Production Docker stack | Built and ran; 413 on oversized upload; no contract text in logs; backup + restore round trip verified |
-| SMTP | Login to `smtp.hostinger.com:465` accepted (no email sent from these tests) |
-| **Live OpenAI** (gpt-5-mini, synthetic 3-page contract) | Connection OK; **7/7 modules succeeded; 32/32 quotes verified**; correctly flagged unlimited indemnity (critical) and unilateral termination (high) |
+| Backend tests (pytest, real PostgreSQL) | **196 passed** (including 27 chat security and reliability tests) |
+| Migrations (upgrade, downgrade, upgrade, `alembic check`) | Passed |
+| Frontend lint, type-check, production build | Passed |
+| Production Docker stack over HTTPS | Ran end to end: headers, CSP, secure cookies, IP-spoofing check, backup/restore, worker restart, log leak scan (0 matches in 1,272 lines) |
+| SMTP (Hostinger) | Login accepted; real inbox delivery not yet confirmed |
 
-The OpenAI integration is also tested with the real SDK against mocked HTTP responses. Those
-tests cover:
-- strict schema requests;
-- the fallback to plain JSON mode for servers without schema support;
-- turning provider errors (401, 404, 429, 500) into safe messages.
+**Real AI analyses (gpt-5-mini) on the production stack:**
 
-### Bugs found by testing and fixed
-1. A deliberate sign-out showed "session expired". Clearing the cache made data refetch and get 401.
-2. A language chosen on the sign-in page was overridden by the profile language after sign-in.
-3. The worker crashed on a reserved logging field (`module`), leaving the job stuck as
-   "running". Fixed, and the worker now marks a crashed job as failed.
-4. An unverifiable AI quote kept the page number the model claimed. It now never shows a page.
+| Contract | Parts completed | Time | Quotes verified | Notes |
+| --- | --- | --- | --- | --- |
+| English agreement | 7/7 | 79 s | 23/23 | Unlimited indemnity correctly flagged critical |
+| 30-page contract | 7/7 | 188 s | 162/162 | 0 page-number errors; all 30 penalties found |
+| Word file with tracked changes | 7/7 | 63 s | 17/17 | Hidden content recovered |
+| Arabic PDF (after the fix) | 7/7 | – | 29/29 | Payments read correctly; earlier false finding gone |
 
-### Not yet verified
-- A full analysis through the website with real OpenAI (the live test called the engine directly).
-- Delivery of a sign-in email to a real inbox from automated tests; spam placement depends on
-  SPF/DKIM/DMARC for `dockbox.cloud`.
-- The GitHub Actions workflow on GitHub, and automatic HTTPS with a real domain.
+**Arabic PDF extraction**, measured on 9 PDFs from 3 producers (Chrome in 7 fonts, MuPDF,
+ReportLab):
+
+| | Before | After |
+| --- | --- | --- |
+| Lines exactly matching the source | 7/63 | **52/63** |
+| Average similarity | 0.67 | **0.998** |
+| Lines with all numbers correct | 33/63 | **63/63** |
+
+**Real bugs found by testing and fixed:**
+1. The documented production config crashed the API at startup.
+2. An 805-byte PDF used about 944 MB of memory to render one page.
+3. A NUL character from the AI failed the save, and the crash handler left the job stuck.
+4. The production image was missing the HTTP library the SSRF fix depended on.
+5. Arabic PDFs produced a false critical finding.
+6. Plus earlier issues: a sign-out showed "session expired", the language choice was lost at
+   sign-in, and a logging-field crash in the worker.
 
 ## 6. Cost per analysis
 
-### How costs arise
-Each analysis makes **7 calls** to the model, one per module. Each call sends the contract text
-plus about 650 tokens of instructions, and receives a structured answer. gpt-5-mini is a
-reasoning model, so its hidden reasoning tokens are billed as output. **Output is the largest
-part of the cost.**
+Each analysis makes **7 model calls**, one per module. gpt-5-mini list prices: $0.25 per 1M
+input tokens and $2.00 per 1M output tokens. Output, including the model's hidden reasoning, is
+about 95% of the cost.
 
-```
-input tokens  ≈ 7 × (650 + contract tokens)
-output tokens ≈ 20,000 – 50,000   (grows with the number of findings)
-cost          = input × $0.25/1M + output × $2.00/1M        (gpt-5-mini list prices)
-```
+| Contract | Cost per analysis |
+| --- | --- |
+| Measured: 3-page contract (26,424 tokens) | **$0.043** |
+| Short (2–3 pages) | ≈ $0.05 |
+| Medium (10 pages) | ≈ $0.07 |
+| Long (40 pages) | ≈ $0.12 |
+| Largest allowed (300,000 characters) | ≈ $0.23 |
 
-Rough contract sizes: 1 page ≈ 500–600 English words ≈ 700–800 tokens. Arabic uses more tokens
-per word than English, so add about 30–50 % to the input for Arabic contracts.
+Arabic contracts use about 30–50% more input tokens.
 
-### Measured run
-| | Tokens | Cost |
-| --- | --- | --- |
-| Input | 5,707 | $0.0014 |
-| Output | 20,717 | $0.0414 |
-| **Total (3-page synthetic contract, ~40 s)** | 26,424 | **≈ $0.043** |
-
-### Estimates by contract size (gpt-5-mini)
-| Contract | Contract tokens | Input tokens | Output tokens (est.) | Cost per analysis |
-| --- | --- | --- | --- | --- |
-| Short (2–3 pages) | ~1,500 | ~15,000 | ~22,000 | **≈ $0.05** |
-| Medium (10 pages) | ~6,000 | ~47,000 | ~30,000 | **≈ $0.07** |
-| Long (40 pages) | ~24,000 | ~173,000 | ~40,000 | **≈ $0.12** |
-| Maximum allowed (300k characters) | ~75,000 | ~530,000 | ~50,000 | **≈ $0.23** |
-
-Typical analyses cost **5–12 US cents**. The maximum allowed contract costs under 25 cents.
-
-### Monthly examples (default provider, your key)
 | Usage | Estimate |
 | --- | --- |
-| 100 analyses/month, mostly medium | ≈ $7 |
-| 1,000 analyses/month, mostly medium | ≈ $70 |
-| Worst case per user per day (limit 20 × long contracts) | ≈ $2.40 |
+| 100 medium analyses per month | ≈ $7 |
+| 1,000 medium analyses per month | ≈ $70 |
+| **Daily ceiling on your key** (`AI_SYSTEM_MAX_RUNS_PER_DAY=200`) | ≈ $10–25 per day at most |
+| **Chat message** (short contract, measured: ~600–700 tokens in, 400–1,300 out) | ≈ $0.001–0.003 |
+| Chat message on a long contract (up to 60,000 characters of context) | ≈ $0.005–0.01 |
+| Daily ceiling for chat on your key (`CHAT_SYSTEM_MAX_MESSAGES_PER_DAY=1000`) | ≈ $1–10 per day at most |
+| Accounts using their own OpenAI key or own model | $0 for you |
 
-Accounts using **their own OpenAI key** cost you nothing for AI. Accounts using **their own
-local model** (e.g. Ollama) cost nothing in API fees. The trade-off is that analysis quality
-depends on that model; small local models may fail the strict output format more often.
+**Other running costs:** VPS $6–20/month; HTTPS certificates are free; email is included in
+the Hostinger mailbox; off-site backups are usually under $5/month.
 
-### Other running costs
-| Item | Estimate |
-| --- | --- |
-| VPS (2 vCPU / 2–4 GB RAM) | $6–20 / month |
-| Domain + HTTPS | Domain only; certificates are free (Caddy / Let's Encrypt) |
-| Email | Included in the Hostinger mailbox; heavy volume may need a transactional email service |
-| Backups (off-site storage) | Usually < $5 / month |
-
-### Ways to lower AI cost further (not yet implemented)
-1. **Prompt caching.** Put the contract text before the module instructions. All 7 calls then
-   share the same prefix, and OpenAI bills cached input at $0.025/1M instead of $0.25/1M. That
-   cuts input cost by up to ~75 % on long contracts.
-2. **Lower reasoning effort** (`reasoning_effort: "low"`) for simpler modules (dates, clauses).
-   This reduces output tokens, the largest cost, possibly by 30–50 %. Quality should be checked first.
-3. **Fewer calls.** Merge summary + clauses, or run only the modules the user selects.
-4. **Batch API** (50 % cheaper) for non-urgent bulk analysis. It is not suitable for
-   interactive use because results can take hours.
-
-> Prices are OpenAI list prices for gpt-5-mini at the time of writing ($0.25 input,
-> $0.025 cached input, $2.00 output per 1M tokens). Check https://openai.com/api/pricing
-> before budgeting. Changing `AI_MODEL` changes the cost proportionally to that model's rates.
+**Ways to cut AI cost (not yet implemented):**
+1. **Prompt caching:** put the contract before the instructions so the 7 calls share it. This
+   could cut input cost by up to 75%.
+2. **Lower reasoning effort** for simple modules: 30–50% fewer output tokens, quality to be checked.
+3. Merge modules, or let users pick which modules to run.
+4. The Batch API (50% cheaper) for non-urgent bulk work.
 
 ## 7. Running and deploying
 
-**Local development**
+**Local development:**
 ```bash
-docker compose -f docker-compose.dev.yml up -d                 # PostgreSQL
+docker compose -f docker-compose.dev.yml up -d
 cd backend && .venv/bin/uvicorn app.main:app --port 8001 --reload
-cd backend && .venv/bin/python -m app.worker                   # AI worker
-cd frontend && BACKEND_INTERNAL_URL=http://localhost:8001 npm run dev   # http://localhost:3000
+cd backend && .venv/bin/python -m app.worker
+cd frontend && BACKEND_INTERNAL_URL=http://localhost:8001 npm run dev    # http://localhost:3000
 ```
 
-**Production (VPS)**
+**Production (VPS):**
 ```bash
-cp .env.example .env   # SITE_ADDRESS, POSTGRES_PASSWORD, SECRET_KEY, SMTP_*, OPENAI_API_KEY, COOKIE_SECURE=true
-docker compose up -d --build   # db → migrate → backend + worker → frontend → caddy (HTTPS)
-./scripts/backup.sh            # database dump + uploaded files
+cp .env.example .env   # SITE_ADDRESS, POSTGRES_PASSWORD, SECRET_KEY, SMTP_*, OPENAI_API_KEY,
+                       # COOKIE_SECURE=true, ALLOW_REGISTRATION, AI_SYSTEM_MAX_RUNS_PER_DAY
+docker compose up -d --build
+./scripts/backup.sh
 ```
 
-Full details are in `docs/DEPLOYMENT.md`.
+Monitor `https://your-domain/api/health` and `https://your-domain/api/health/queue`. Details
+are in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-## 8. Recommended next steps
+## 8. Readiness and next steps
 
-1. Run a real analysis through the website, then deploy to the VPS with a domain.
-2. Set up SPF/DKIM/DMARC for the sender domain so codes don't land in spam.
-3. Implement prompt caching and lower reasoning effort (section 6) to cut cost.
-4. **Ask Your Contract:** questions answered with cited pages (Phase 4).
-5. Highlight cited quotes on the rendered PDF page.
-6. Optional OCR for scanned PDFs; Content Security Policy; durable email retries.
-7. Choose a license (AGPL-3.0, Apache-2.0 or MIT) and publish a security contact.
+**Verdict: ready for a closed private beta with invited users. Not yet ready for open public
+sign-up.**
 
-## 9. Documentation index
+Before opening to the public:
+1. **Email delivery:** confirm sign-in codes from `dockbox.cloud` reach the inbox (set up
+   SPF/DKIM/DMARC). Sign-in depends entirely on email, and failed sends aren't retried.
+2. **Arabic PDFs from Word:** test PDFs exported from Microsoft Word, the most common source,
+   which wasn't available for testing. Scanned contracts need OCR.
+3. **Not yet verified:** a real domain with HTTPS, the GitHub CI run, load testing, a
+   dependency vulnerability scan, and an outside penetration test.
+4. **Legal and operations:** a privacy policy and terms (contracts are sent to the chosen AI
+   provider), a license, a security contact, and automated encrypted off-site backups.
+
+**For the beta:**
+- set `ALLOW_REGISTRATION=false`;
+- set a spending limit in your OpenAI account;
+- rotate the OpenAI key if this session's transcript is shared (a 20-character fragment was
+  shown during the audit).
+
+**Next features:**
+- Highlighting quotes on the page image, OCR for scanned PDFs, and the cost optimisations in section 6.
+
+## 9. Documentation
 
 | File | Contents |
 | --- | --- |
 | `README.md` | Overview, quick start |
 | `docs/ARCHITECTURE.md` | Design, data flow, technical decisions |
+| `docs/AUDIT.md` | Every finding with evidence, fix and test |
+| `docs/SECURITY.md` | Security controls and open risks |
+| `docs/DEPLOYMENT.md` | VPS setup, configuration, monitoring, backups |
 | `docs/API.md` | Endpoints and error codes (live docs at `/api/docs`) |
-| `docs/SECURITY.md` | Security model and open risks |
-| `docs/DEPLOYMENT.md` | VPS deployment, configuration, migrations, backups |
 | `docs/ROADMAP.md` | Phases |
 | `CONTRIBUTING.md` | Development guidelines |
