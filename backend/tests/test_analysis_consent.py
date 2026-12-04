@@ -4,10 +4,12 @@ The run stores the provider mode, label and model when it is queued; the worker 
 account's provider again and refuses, before any AI call, if it no longer matches.
 """
 
-import pytest
-
 from app.core.config import Settings, get_settings
+from app.core.database import get_session_factory
+from app.models.analysis import AnalysisRun
 from app.services.ai.fake_provider import FakeProvider
+from app.services.ai.provider import ProviderConfig
+from app.services.ai.resolver import endpoint_fingerprint, matches_consent
 from app.services.contract_analysis.engine import PROVIDER_CHANGED_ERROR
 from app.worker import process_next
 from tests.conftest import csrf_headers
@@ -118,7 +120,6 @@ def test_unchanged_default_provider_runs_normally(app, authed_client, monkeypatc
     assert run["status"] == "completed" and run["model"] == "gpt-a" and len(provider.calls) == 7
 
 
-@pytest.mark.xfail(strict=True, reason="Known limitation: runs store host and port (in the label), not the endpoint path. Needs a provider_endpoint column.")
 def test_custom_endpoint_path_change_on_the_same_host_is_refused(app, authed_client, monkeypatch):
     use(app, monkeypatch, settings(ai_allow_private_endpoints=True))
     put_settings(authed_client, mode="custom", base_url="http://localhost:11434/v1", model="llama3.1")
@@ -127,3 +128,49 @@ def test_custom_endpoint_path_change_on_the_same_host_is_refused(app, authed_cli
     provider = Recording()
     process_next(provider=provider)
     assert_refused(authed_client, run_id, provider)
+
+
+def test_unchanged_custom_endpoint_runs_normally(app, authed_client, monkeypatch):
+    use(app, monkeypatch, settings(ai_allow_private_endpoints=True))
+    put_settings(authed_client, mode="custom", base_url="http://localhost:11434/v1", model="llama3.1")
+    run_id = start(authed_client, uploaded(authed_client)).json()["id"]
+    provider = Recording()
+    process_next(provider=provider)
+    assert run_of(authed_client, run_id)["status"] == "completed" and len(provider.calls) == 7
+
+
+def test_run_queued_before_the_fingerprint_existed_is_compared_without_it(app, authed_client, monkeypatch):
+    use(app, monkeypatch, settings(ai_allow_private_endpoints=True))
+    put_settings(authed_client, mode="custom", base_url="http://localhost:11434/v1", model="llama3.1")
+    run_id = start(authed_client, uploaded(authed_client)).json()["id"]
+    with get_session_factory()() as db:
+        db.get(AnalysisRun, run_id).provider_endpoint_hash = None  # as for a run queued before migration 0006
+        db.commit()
+    provider = Recording()
+    process_next(provider=provider)
+    assert run_of(authed_client, run_id)["status"] == "completed"
+
+
+def config(base_url: str | None, **overrides) -> ProviderConfig:
+    return ProviderConfig(**{"mode": "custom", "label": "x", "model": "m", "api_key": None, "base_url": base_url, **overrides})
+
+
+def test_endpoint_fingerprint_is_canonical():
+    same = endpoint_fingerprint(config("http://LocalHost:11434/v1/"))
+    assert same == endpoint_fingerprint(config("http://localhost:11434/v1"))
+    assert same == endpoint_fingerprint(config("http://user:secret@localhost:11434/v1?key=abc#frag"))
+    assert endpoint_fingerprint(config("https://api.openai.com/v1")) == endpoint_fingerprint(config(None))
+    assert endpoint_fingerprint(config("https://api.openai.com:443/v1")) == endpoint_fingerprint(config(None))
+    for different in ("https://localhost:11434/v1", "http://localhost:11434/v2", "http://localhost:11435/v1"):
+        assert endpoint_fingerprint(config(different)) != same
+    assert endpoint_fingerprint(config(None, fake=True)) != endpoint_fingerprint(config(None))
+    assert len(same) == 64 and "localhost" not in same
+
+
+def test_matches_consent_uses_the_fingerprint_when_recorded():
+    recorded = config("http://localhost:11434/v1")
+    moved = config("http://localhost:11434/gateway/v1")
+    record = {"mode": "custom", "label": "x", "model": "m"}
+    assert matches_consent(moved, **record)  # legacy record: no fingerprint
+    assert not matches_consent(moved, **record, endpoint_hash=endpoint_fingerprint(recorded))
+    assert matches_consent(recorded, **record, endpoint_hash=endpoint_fingerprint(recorded))

@@ -16,7 +16,7 @@ from app.repositories.contracts import ContractRepository
 from app.schemas.analysis import AiProviderInfo, AiSettingsRead, AiSettingsUpdate, AiTestResult, ConnectionProbe
 from app.services.ai.endpoint_safety import validate_endpoint
 from app.services.ai.provider import AIProviderError
-from app.services.ai.resolver import AiNotConfiguredError, build_provider, resolve_provider_config
+from app.services.ai.resolver import AiNotConfiguredError, build_provider, endpoint_fingerprint, resolve_provider_config
 from app.services.contract_analysis.modules import MODULE_NAMES
 from app.services.contract_analysis.prompting import contract_length
 from app.services.contract_analysis.staleness import analysis_is_stale
@@ -80,6 +80,7 @@ class AnalysisService:
                 provider_mode=config.mode,
                 provider_label=config.label,
                 model=config.model,
+                provider_endpoint_hash=endpoint_fingerprint(config),
                 output_language=owner.preferred_locale,
                 modules=list(MODULE_NAMES),
                 consented_at=datetime.now(UTC),

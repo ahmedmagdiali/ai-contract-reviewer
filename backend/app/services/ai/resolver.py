@@ -1,5 +1,6 @@
 """Decides which provider, model and key a given account uses."""
 
+import hashlib
 from urllib.parse import urlsplit
 
 from app.core.config import Settings
@@ -68,15 +69,41 @@ def resolve_provider_config(settings: Settings, user_settings: UserAiSettings | 
     )
 
 
-def matches_consent(config: ProviderConfig, *, mode: str, label: str, model: str) -> bool:
+# The OpenAI SDK's endpoint when no base URL is set.
+_OPENAI_DEFAULT_ENDPOINT = "https://api.openai.com/v1"
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def endpoint_fingerprint(config: ProviderConfig) -> str:
+    """SHA-256 of the canonical endpoint the config sends to, stored with each run and chat.
+
+    Canonical form: lower-case scheme and host, explicit port, path without trailing slash; no
+    credentials, query or fragment. Only the hash is stored, because an operator's gateway path can
+    hold a deployment name or token. A query-string change on the same path is not distinguished.
+    """
+    if config.fake:
+        canonical = "fake:"
+    else:
+        parts = urlsplit(config.base_url or _OPENAI_DEFAULT_ENDPOINT)
+        scheme = parts.scheme.lower()
+        port = parts.port or _DEFAULT_PORTS.get(scheme)
+        canonical = f"{scheme}://{(parts.hostname or '').lower()}:{port}{parts.path.rstrip('/')}"
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def matches_consent(
+    config: ProviderConfig, *, mode: str, label: str, model: str, endpoint_hash: str | None = None
+) -> bool:
     """Whether `config` is the destination the user consented to, as recorded with a run or chat.
 
-    The record holds the mode, the label shown in the consent dialog and the model. The label names
-    the endpoint's host and port (`_label`), so a change of host, port, mode or model is detected;
-    a change of URL path on the same host is not, because no column stores the full endpoint
-    (see docs/PHASE_5A_IMPLEMENTATION_REPORT.md). A rotated API key for the same destination matches.
+    The record holds the mode, the label shown in the consent dialog, the model and the endpoint
+    fingerprint. The label names only host and port; the fingerprint also covers scheme and path.
+    Records made before the fingerprint existed (None) are compared without it. A rotated API key
+    for the same destination matches.
     """
-    return (config.mode, config.label, config.model) == (mode, label, model)
+    if (config.mode, config.label, config.model) != (mode, label, model):
+        return False
+    return endpoint_hash is None or endpoint_fingerprint(config) == endpoint_hash
 
 
 def build_provider(

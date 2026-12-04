@@ -74,7 +74,10 @@ class AnalysisEngine:
             # Resolved again (custom endpoints are re-validated against SSRF), then held to the
             # destination named in the consent dialog: the contract never goes anywhere else.
             config = resolve_provider_config(self.settings, AiSettingsRepository(self.db).get(run.owner_id))
-            if not matches_consent(config, mode=run.provider_mode, label=run.provider_label, model=run.model):
+            if not matches_consent(
+                config, mode=run.provider_mode, label=run.provider_label, model=run.model,
+                endpoint_hash=run.provider_endpoint_hash,
+            ):
                 logger.warning("analysis_provider_changed", extra={"run_id": str(run.id), "provider_mode": config.mode})
                 raise AppError(PROVIDER_CHANGED_ERROR)
             provider = self.provider_override or build_provider(config, self.settings)

@@ -45,6 +45,8 @@ class AnalysisRun(Base):
     provider_mode: Mapped[str] = mapped_column(String(16))
     provider_label: Mapped[str] = mapped_column(String(300))
     model: Mapped[str] = mapped_column(String(200))
+    # resolver.endpoint_fingerprint at consent time; null on runs queued before migration 0006.
+    provider_endpoint_hash: Mapped[str | None] = mapped_column(String(64))
     output_language: Mapped[str] = mapped_column(String(8))
     modules: Mapped[list[str]] = mapped_column(JSONB)
     # Safe, user-facing reason. Never contains document content.

@@ -201,6 +201,25 @@ def test_messages_refused_if_provider_changed_after_consent(app, authed_client, 
     assert ai.calls == []
 
 
+def test_messages_refused_if_custom_endpoint_path_changed_after_consent(app, authed_client, ai):
+    override(app, ai_allow_private_endpoints=True)
+    contract_id = new_contract(authed_client)
+
+    def use_endpoint(base_url):
+        authed_client.put(
+            "/api/ai/settings",
+            json={"mode": "custom", "base_url": base_url, "model": "llama3.1"},
+            headers=csrf_headers(authed_client),
+        )
+
+    use_endpoint("http://localhost:11434/v1")
+    conversation_id = new_chat(authed_client, contract_id).json()["id"]
+    use_endpoint("http://localhost:11434/other-gateway/v1")  # same host and port, so the same label
+    response = send(authed_client, contract_id, conversation_id)
+    assert response.status_code == 409 and response.json()["error"]["code"] == "provider_changed"
+    assert ai.calls == []
+
+
 # Prompt injection and response integrity ----------------------------------------------------
 
 

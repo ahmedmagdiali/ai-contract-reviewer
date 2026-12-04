@@ -38,6 +38,8 @@ class ChatConversation(Base):
     provider_mode: Mapped[str] = mapped_column(String(16))
     provider_label: Mapped[str] = mapped_column(String(300))
     model: Mapped[str] = mapped_column(String(200))
+    # resolver.endpoint_fingerprint at consent time; null on chats started before migration 0006.
+    provider_endpoint_hash: Mapped[str | None] = mapped_column(String(64))
     consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

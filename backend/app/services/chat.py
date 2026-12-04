@@ -35,7 +35,7 @@ from app.repositories.contracts import ContractRepository
 from app.schemas.chat import ChatAnswer
 from app.services.ai.pricing import estimate_cost_usd
 from app.services.ai.provider import AIProviderError, AnswerDelta, Generation, GenerationOptions, ProviderConfig
-from app.services.ai.resolver import build_provider, matches_consent, resolve_provider_config
+from app.services.ai.resolver import build_provider, endpoint_fingerprint, matches_consent, resolve_provider_config
 from app.services.contract_analysis.engine import sanitize_output
 from app.services.contract_analysis.grounding import ground_output, numbers_in
 from app.services.contract_chat.analysis_map import analysis_pages
@@ -196,6 +196,7 @@ class ChatService:
             provider_mode=config.mode,
             provider_label=config.label,
             model=config.model,
+            provider_endpoint_hash=endpoint_fingerprint(config),
             consented_at=datetime.now(UTC),
         )
         self.chats.add(conversation)
@@ -264,7 +265,10 @@ class ChatService:
             # Same destination: a chat keeps the model named when it was started, even if the
             # server's chat model has changed since.
             config = replace(config, model=conversation.model)
-        if not matches_consent(config, mode=conversation.provider_mode, label=conversation.provider_label, model=conversation.model):
+        if not matches_consent(
+            config, mode=conversation.provider_mode, label=conversation.provider_label, model=conversation.model,
+            endpoint_hash=conversation.provider_endpoint_hash,
+        ):
             raise ConflictError(
                 "Your AI provider changed since this chat started. Start a new chat to send messages to the new provider.",
                 code="provider_changed",
