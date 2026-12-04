@@ -22,7 +22,7 @@ MEASURED, INFERRED, PROPOSED.*
 | --- | --- | --- | --- |
 | E1 | Commit the uncommitted chat, retrieval and evaluation work in reviewed commits | A large working tree can't be reviewed, bisected or rolled back | **Done** (Phase 5A, local branch `phase-5a`) |
 | E2 | Honest verification labels + quote-scoped number checks (AR-01, AR-02) | Users read "verified" as "correct". Highest legal-reliability risk found | **Done** (Phase 5A); entailment still unchecked |
-| E3 | Analysis provider pinning (AR-04) | Consent integrity; drafting will reuse the same pattern | **Partly done** (Phase 5A); path-only changes need a schema change |
+| E3 | Analysis provider pinning (AR-04) | Consent integrity; drafting will reuse the same pattern | **Done** (Phase 5A, path pinning in 5B) |
 | E4 | Account deletion and data export | Expected by beta users handling confidential contracts; drafting adds more personal data | 5–6 (before a public beta) |
 | E5 | Rate limits on re-extraction and page rendering (S-04) | A cheap DoS: each call runs up to 120 s of extraction or a render in the API | **Done** (Phase 5A), process-local |
 | E6 | Encrypted off-site backups as a script default, not a doc note (S-06) | Backups hold every contract in clear (`scripts/backup.sh:21`) | Before private beta |
@@ -41,7 +41,7 @@ Status of each control (VERIFIED in code unless marked):
 | S-05 | SSRF (custom AI endpoints) | Connect-time IP check, no redirects, no proxies (AUDIT H3) | OK | OK |
 | S-06 | Backups | `pg_dump` + tar of storage, unencrypted by the script; encryption only advised in DEPLOYMENT.md | **Fix (E6)** | Fix + tested restore drill |
 | S-07 | Encryption at rest | Not done by the application; user API keys Fernet-encrypted | Disk encryption on the VPS (operator) | Same, documented in the privacy policy |
-| S-08 | AI provider consent | Chat and analysis pinned to mode + label (host:port) + model (Phase 5A). Path-only endpoint changes not detected | OK for beta | Add `provider_endpoint` column |
+| S-08 | AI provider consent | Chat and analysis pinned to mode + label + model (Phase 5A) and an endpoint fingerprint covering the path (Phase 5B) | OK | OK |
 | S-09 | Prompt injection | Data blocks, no tools, verification. Interpretation can still be steered (AR-15, AUDIT M5) | Accept with disclaimer | Measure on the injection set; keep the disclaimer |
 | S-10 | Confidentiality in logs | Type-only logging; 0 matches in a 1,272-line production log scan (AUDIT) | OK | Re-run the scan in CI on the E2E journey |
 | S-11 | Data retention and deletion | Contracts deletable; **no account deletion, no export, no retention policy** (routes VERIFIED: only `GET/PATCH /auth/me`) | Operator-assisted deletion acceptable if written in the beta terms | **Blocker (E4)** |
@@ -52,7 +52,7 @@ Status of each control (VERIFIED in code unless marked):
 | S-16 | Streaming cancellation | Stop closes the provider stream; the reply is stored as stopped. A stopped stream may still be billed (SECURITY.md risk 12) | OK | OK |
 | S-17 | Document parsing isolation | Child process with timeout and RLIMIT_AS (Linux only) | OK | OK |
 | S-18 | PDF rendering isolation | In the API process, pixel-capped (AUDIT M9 open) | OK with E5 | Move into the isolation worker |
-| S-19 | Dependencies | `npm audit --omit=dev` (2 Dec 2026): 1 high, `zod` < 4.6.6 (memory exhaustion on oversized constrained collections). Zod validates forms in the user's own browser only (INFERRED low real impact). **pip-audit not run**: not installed, and installing a tool was out of scope | Update zod | pip-audit + npm audit in CI |
+| S-19 | Dependencies | **Phase 5B:** zod updated to 4.6.7 (was < 4.6.6, high advisory). `pip-audit` (both requirement files) and `npm audit --omit=dev --audit-level=high` run in CI; both clean on 4 Dec 2026 | OK | OK |
 | S-20 | Scanned pages | Disclosed in the API and UI before and after analysis (Phase 5A); the model isn't told yet | OK | OCR decision |
 | S-21 | Legal-knowledge ingestion (new) | n/a until Phase 6b | – | Operator-only, checksums, human review |
 | S-22 | Template poisoning (new) | n/a | – | Templates in the repo via code review; user templates owner-scoped |

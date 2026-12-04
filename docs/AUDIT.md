@@ -13,8 +13,8 @@ stack over HTTPS with real OpenAI calls.*
 > - **M9 (page rendering in the API process): mitigated further.** Per-user rate limits and a
 >   per-process concurrency cap now apply. Rendering is still not process-isolated.
 > - **New, from the 2 Dec reliability audit:**
->   - analysis runs are pinned to the consented provider. A path-only endpoint change on the same
->     host is not detected; that needs a schema change;
+>   - analysis runs are pinned to the consented provider. Since Phase 5B (4 Dec) this includes the
+>     endpoint path (fingerprint column, migration 0006);
 >   - "verified" quotes are labelled "quote found", with quote-scoped number warnings.
 
 Severity:

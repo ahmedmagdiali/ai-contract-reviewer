@@ -2,8 +2,9 @@
 
 *Date: 2 December 2026.*
 
-- *Status (updated 2 December 2026): **Phase 5A done**, see PHASE_5A_IMPLEMENTATION_REPORT.md.
-  The rest is plan only; nothing else is implemented until explicitly authorised.*
+- *Status (updated 4 December 2026): **Phase 5A done** (PHASE_5A_IMPLEMENTATION_REPORT.md); **Phase 5B
+  free batch done** (PHASE_5B_IMPLEMENTATION_REPORT.md): P5-04 completed, P5-08, more of P5-13 and P5-17.
+  Paid evaluations (P5-10, P5-11, P5-14, the P5-12 prompt note) were not approved and remain plan only.*
 
 ## Task status
 
@@ -13,14 +14,17 @@
 | P5-01 Honest labels | **Done** | Analysis and chat; `npm test` checks the wording |
 | P5-02 Numeric grounding | **Done, with known limits** | A number in the quote may still belong to another mechanism; amounts in words beyond single words aren't parsed |
 | P5-03 Ellipsis hardening | **Done** | Clause boundaries from `segments.py`; distance rule without headings |
-| P5-04 Consent pinning | **Partly done** | Path-only endpoint change not detected; needs a `provider_endpoint` column (approval) |
+| P5-04 Consent pinning | **Done** (5B) | Endpoint fingerprint (SHA-256 of scheme/host/port/path) on runs and chats, migration 0006. A query-string-only change isn't distinguished |
 | P5-05 Stale analyses | **Done** | `started_at`-based rule, shared with chat |
 | P5-06 Documentation drift | **Done** | Living docs corrected; dated notes on historical reports |
 | P5-07 Rate limits | **Done** | Plus per-process concurrency caps; process-local |
 | P5-09 Analysis scorer | **Done** | In CI with gates; frozen analysis-time page text fixture |
 | P5-12 Disclose pages without text | **Partly done (UI/API, pulled forward)** | Prompt note deferred (needs approval + paid check) |
-| P5-13 Consistency checks | **Partly done (one rule, pulled forward)** | `unlimited_claim_capped_quote`; cross-module checks remain |
-| P5-08, P5-10, P5-11, P5-14 to P5-20 | Not started | Phase 5B and later |
+| P5-13 Consistency checks | **Partly done** | `unlimited_claim_capped_quote` (5A); `missing_clause_found` cross-module rule (5B, 0 of 220 stored items flagged). Other cross-module pairs remain |
+| P5-08 Analysis usage and cost | **Done** (5B) | Cached/reasoning tokens and estimated cost per module result, migration 0007; not shown in the UI |
+| P5-17 Dependency hygiene | **Done** (5B) | zod 4.6.7; `pip-audit` and `npm audit` CI job; both clean on 4 Dec 2026 |
+| P5-10, P5-11, P5-14 | Not started | Paid evaluations, not approved |
+| P5-15, P5-16, P5-18 to P5-20 | Not started | Later |
 - *Finding ids (AR-xx, S-xx) refer to AI_ANALYSIS_RELIABILITY_AUDIT.md and
   PRODUCT_EXPANSION_ROADMAP.md section 3.*
 - *Complexity scale:*

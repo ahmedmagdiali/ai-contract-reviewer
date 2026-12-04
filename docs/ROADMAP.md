@@ -69,6 +69,16 @@ Phase 5 is now planned in [PHASE_5_IMPLEMENTATION_PLAN.md](PHASE_5_IMPLEMENTATIO
 - limits on re-extraction and page rendering;
 - a free analysis regression scorer.
 
+Phase 5B (Dec 2026, free batch) is done; see
+[PHASE_5B_IMPLEMENTATION_REPORT.md](PHASE_5B_IMPLEMENTATION_REPORT.md). It delivered:
+- consent pinning by endpoint path (fingerprint column);
+- analysis usage and cost recording;
+- a cross-module check for "missing" clauses that were found;
+- the zod update and dependency audits in CI.
+
+The paid evaluations (prompt caching, analysis options, the chat context A/B) are planned but not
+approved.
+
 Earlier hardening items still open:
 
 - OCR for scanned PDFs (Tesseract, Arabic + English), optional

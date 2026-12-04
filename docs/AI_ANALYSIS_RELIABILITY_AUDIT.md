@@ -13,12 +13,14 @@ paid AI request was made.*
 > | AR-01 verified quote ≠ correct claim | **Partly fixed.** UI says "Quote found on page N", explains once that this doesn't confirm the interpretation, and shows "Needs review" on items with warnings; chat badges no longer say "supported". One deterministic contradiction rule (unlimited claim vs capped quote). General entailment is **not** checked |
 > | AR-02 numeric grounding | **Fixed for the listed fields, with known limits.** Quote-scoped checks (`not_in_quote_fields`), document-level `unverified_fields`, descriptions, obligations, clause summaries and the root date facts covered; references, number words and month names handled. A number present in the quote still doesn't prove it belongs to the right mechanism |
 > | AR-03 ellipsis stitching | **Fixed.** Fragments must be ≥ 12 characters and come from one clause (segment boundaries), or be ≤ 300 characters apart on pages without headings |
-> | AR-04 analysis consent | **Partly fixed.** Runs are refused when mode, label (host:port) or model change. Path-only endpoint changes on the same host are not detected without a schema change (strict xfail test) |
+> | AR-04 analysis consent | **Fixed (Phase 5B).** Runs and chats are refused when mode, label, model or the endpoint fingerprint (scheme, host, port, path) change. Rows from before migration 0006 are compared without the fingerprint |
 > | AR-09 pages without text | **Partly fixed.** Disclosed in the API, the consent dialog, the results and beside missing clauses. The model isn't told (prompt change deferred); no OCR |
 > | AR-10 stale analyses | **Fixed.** `stale` flag based on when the run read the text; banner in the UI; chat's analysis map uses the same rule |
 > | AR-13 regression suite | **Fixed for analysis replay.** `analysis_score.py` with gates, in CI |
 > | AR-14 documentation drift | **Fixed** in the living docs; historical reports carry dated notes |
-> | AR-05–08, 11, 12, 15, 16 | Open (Phase 5B or later) |
+> | AR-07 analysis usage | **Fixed (Phase 5B).** Cached/reasoning tokens and estimated cost stored per module |
+> | AR-08 cross-module consistency | **Partly fixed (Phase 5B).** A missing clause whose type the clauses module found is flagged (`missing_clause_found`), for yes/no clause types only |
+> | AR-05, 06, 11, 12, 15, 16 | Open |
 
 **Evidence labels**
 - **VERIFIED:** read in the code, with a file and line reference.

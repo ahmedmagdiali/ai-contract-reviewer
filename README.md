@@ -101,7 +101,8 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for VPS setup, migrations, backups 
 - [Production-readiness audit](docs/AUDIT.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [AI analysis reliability audit](docs/AI_ANALYSIS_RELIABILITY_AUDIT.md) and
-  [Phase 5A implementation report](docs/PHASE_5A_IMPLEMENTATION_REPORT.md)
+  Phase [5A](docs/PHASE_5A_IMPLEMENTATION_REPORT.md) and [5B](docs/PHASE_5B_IMPLEMENTATION_REPORT.md)
+  implementation reports
 - [AI evaluation plan](docs/AI_EVALUATION_PLAN.md)
 - [Product expansion roadmap](docs/PRODUCT_EXPANSION_ROADMAP.md) and
   [Phase 5 plan](docs/PHASE_5_IMPLEMENTATION_PLAN.md)
