@@ -43,6 +43,22 @@ jobs:
         env:
           PYTHONPATH: .:../scripts/chat-eval/arabic_long
 
+  # Known vulnerabilities in dependencies (S-19). pip-audit is a CI-only tool, not a project dependency.
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pip-audit==2.10.1
+      - run: pip-audit -r backend/requirements.txt -r backend/requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: frontend
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
