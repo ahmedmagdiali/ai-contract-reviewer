@@ -202,7 +202,16 @@ export interface DatesOutput {
 }
 
 export interface MissingClausesOutput {
-  missing: { clause: string; why_it_matters: string; risk_level: RiskLevel; suggested_action: string }[];
+  missing: {
+    clause: string;
+    why_it_matters: string;
+    risk_level: RiskLevel;
+    suggested_action: string;
+    /** Server check: "missing_clause_found" when the clauses module found a clause of this type. */
+    review_flags?: string[];
+    /** Pages of the clauses of this type that were found (with "missing_clause_found"). */
+    found_pages?: number[];
+  }[];
 }
 
 export interface AiSettings {

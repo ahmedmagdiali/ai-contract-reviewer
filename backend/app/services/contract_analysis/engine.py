@@ -19,6 +19,7 @@ from app.repositories.contracts import ContractRepository
 from app.services.ai.pricing import estimate_cost_usd
 from app.services.ai.provider import AIProvider, AIProviderError, ProviderConfig
 from app.services.ai.resolver import build_provider, matches_consent, resolve_provider_config
+from app.services.contract_analysis.consistency import missing_clause_flags
 from app.services.contract_analysis.grounding import ground_output
 from app.services.contract_analysis.modules import MODULES_BY_NAME, AnalysisModule
 from app.services.contract_analysis.prompting import contract_prompt, system_prompt
@@ -146,6 +147,8 @@ class AnalysisEngine:
         # Provider calls run in threads; all database writes stay on this thread's session.
         with ThreadPoolExecutor(max_workers=max(1, self.settings.ai_module_concurrency)) as pool:
             outcomes = list(pool.map(run_module, modules))
+        # Checks across modules, once all are grounded (e.g. a "missing" clause the clauses module found).
+        missing_clause_flags({outcome.module.name: outcome.output for outcome in outcomes if outcome.output})
 
         for outcome in outcomes:
             self.db.add(

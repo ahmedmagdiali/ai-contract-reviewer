@@ -16,7 +16,8 @@ What is measured, and what is not:
   (≥ 60% character trigrams). It says the clause was quoted, NOT that any claim built on it is correct.
 - Quote existence: quotes found in the document / quotes. Existence and page only, never meaning.
 - Numeric warnings: items whose numbers were not found in the document (`unverified_fields`) or not in
-  their own quote (`not_in_quote_fields`), and deterministic claim/quote contradictions (`review_flags`).
+  their own quote (`not_in_quote_fields`), and deterministic contradictions (`review_flags`): claim vs
+  quote, and a missing clause whose type the clauses module found (`missing_clause_found`).
 - Missing-clause accuracy: for the two clause types whose presence the generator records (force
   majeure, liability cap).
 - NOT measured: claim entailment (whether a quote supports the claim attached to it), fact precision
@@ -47,7 +48,7 @@ import score
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
-ANNOTATIONS = ("source_verified", "unverified_fields", "not_in_quote_fields", "review_flags")
+ANNOTATIONS = ("source_verified", "unverified_fields", "not_in_quote_fields", "review_flags", "found_pages")
 # Gates: a little below the measured baseline (2 Dec 2026), so a real regression fails and noise doesn't.
 GATES = {
     "any_stated": 0.98,
@@ -104,6 +105,7 @@ def _extracted_pages(contract_id: str) -> dict[int, str]:
 
 
 def load(reground: bool, current_extraction: bool = False):
+    from app.services.contract_analysis.consistency import missing_clause_flags
     from app.services.contract_analysis.grounding import ground_output
 
     frozen = _frozen_pages() if reground and not current_extraction else {}
@@ -118,6 +120,7 @@ def load(reground: bool, current_extraction: bool = False):
         if reground:
             pages = _extracted_pages(path.stem) if current_extraction else frozen[path.stem]
             regrounded = {m: ground_output(_strip(copy.deepcopy(o)), pages, has_native_pages=True) for m, o in outputs.items()}
+            missing_clause_flags(regrounded)  # cross-module, as the engine runs it after all modules
         runs.append({"id": path.stem, "contract": contract, "stored": outputs, "regrounded": regrounded})
     return runs
 

@@ -252,6 +252,7 @@ export const en = {
     staleBody: "The contract's text was extracted again after this analysis ran, so its quotes and page links may not match the current text. It's kept for reference.",
     pagesWithoutText: "Pages {pages} have no readable text (they may be scanned images), so they weren't analysed. These results can't cover anything on those pages.",
     consentPagesWithoutText: "Pages {pages} have no readable text (they may be scanned images). They won't be sent or analysed, so anything on them won't be considered.",
+    missingClauseFound: "The analysis also found a clause of this type (page {pages}). Check whether it covers this before relying on this finding.",
     missingMaybeUnreadable: "Some pages have no readable text (pages {pages}). A clause listed here as missing may be on one of them.",
     providerChanged: "Your AI provider changed after you started this analysis, so the contract wasn't sent. Start a new analysis to use the current provider.",
     unverified: "This quote could not be found in the document. Treat this finding with caution.",

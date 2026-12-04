@@ -412,9 +412,17 @@ export function MissingClausesSection({
                 title={item.clause}
                 level={item.risk_level}
                 facts={
-                  <Labelled label={t.analysis.whyItMatters} tone="interpretation">
-                    {item.why_it_matters}
-                  </Labelled>
+                  <>
+                    {item.found_pages?.length ? (
+                      <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+                        <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                        {interpolate(t.analysis.missingClauseFound, { pages: pageList(item.found_pages, locale) })}
+                      </p>
+                    ) : null}
+                    <Labelled label={t.analysis.whyItMatters} tone="interpretation">
+                      {item.why_it_matters}
+                    </Labelled>
+                  </>
                 }
                 item={{ suggested_action: item.suggested_action }}
               />

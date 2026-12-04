@@ -14,6 +14,18 @@ Rules:
 
 Known limits: a cap and an exception in different sentences of a long quote are read as "has an
 exception" (no flag); party roles are matched by a small fixed vocabulary.
+
+Cross-module rule (`missing_clause_flags`, run once all modules have finished):
+- `missing_clause_found`: a missing-clauses item names a clause type of which the clauses module
+  found a clause with a verified quote. Only types whose presence is close to yes/no are matched
+  (force majeure, governing law, disputes, confidentiality, data protection, IP, non-compete).
+  Liability, indemnity, termination, payment and assignment are not: their "missing"
+  items are usually a missing part of a clause that exists (a cap, mutual indemnities, termination
+  for convenience), which is a correct finding. Names that ask for such a part (mutual, indemnity,
+  guarantees/bonds) are skipped for the same reason. Warranties are not matched either: models file
+  the parties' representations of authority under `warranties`, so "service warranties missing"
+  beside such a clause is a correct finding (both flags it raised on the stored analyses were of
+  this kind). The clause's category is the model's own, so a flag still means "check this".
 """
 
 import re
@@ -100,3 +112,50 @@ def review_flags(item: dict) -> list[str]:
     if _unlimited_claim_capped_quote(claim, folded_quote):
         flags.append("unlimited_claim_capped_quote")
     return flags
+
+
+# Missing-clause names, folded; each maps to the clause category it asks for.
+_MISSING_CATEGORY = {
+    "force_majeure": _pattern(r"force majeure", r"قوه قاهره", r"القوه القاهره"),
+    "governing_law": _pattern(r"governing law", r"applicable law", r"choice of law", r"القانون الواجب التطبيق", r"القانون الحاكم",
+                              r"القانون المطبق"),
+    "dispute_resolution": _pattern(r"dispute", r"arbitration", r"النزاعات", r"المنازعات", r"الخلافات", r"التحكيم"),
+    "confidentiality": _pattern(r"confidential", r"non disclosure", r"\bnda\b", r"السريه", r"\bسريه", r"عدم الافصاح"),
+    "data_protection": _pattern(r"data protection", r"privacy", r"personal data", r"\bdpa\b", r"حمايه البيانات",
+                                r"البيانات الشخصيه", r"الخصوصيه", r"خصوصيه"),
+    "intellectual_property": _pattern(r"intellectual property", r"\bip\b", r"الملكيه الفكريه"),
+    "non_compete": _pattern(r"non compet", r"عدم المنافسه", r"منع المنافسه"),
+}
+# A missing part of a clause that may well exist, rather than the clause itself.
+_PART_OF_CLAUSE = _pattern(
+    r"indemn", r"mutual", r"reciprocal", r"guarantee", r"\bbonds?\b", r"تعويض", r"متبادل", r"مالي",
+)
+
+
+def missing_clause_flags(outputs: dict[str, dict | None]) -> None:
+    """Flags missing-clauses items whose clause type the clauses module found (in place).
+
+    A flagged item gets `review_flags: ["missing_clause_found"]` and `found_pages`, the pages of the
+    verified clauses of that type. `outputs` maps module name to its grounded output.
+    """
+    missing = (outputs.get("missing_clauses") or {}).get("missing")
+    clauses = (outputs.get("clauses") or {}).get("clauses")
+    if not missing or not clauses:
+        return
+    found: dict[str, set[int]] = {}
+    for clause in clauses:
+        if isinstance(clause, dict) and clause.get("source_verified") and isinstance(clause.get("category"), str):
+            pages = found.setdefault(clause["category"], set())
+            if isinstance(clause.get("page_number"), int):
+                pages.add(clause["page_number"])
+    for item in missing:
+        if not isinstance(item, dict) or not isinstance(item.get("clause"), str):
+            continue
+        name = _fold(item["clause"])
+        if _PART_OF_CLAUSE.search(name):
+            continue
+        categories = [category for category, pattern in _MISSING_CATEGORY.items() if pattern.search(name)]
+        hits = [category for category in categories if category in found]
+        if hits:
+            item["review_flags"] = [*item.get("review_flags", []), "missing_clause_found"]
+            item["found_pages"] = sorted({page for category in hits for page in found[category]})
