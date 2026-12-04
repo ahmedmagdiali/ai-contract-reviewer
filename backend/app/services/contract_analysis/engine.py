@@ -16,7 +16,8 @@ from app.models.analysis import AnalysisResult, AnalysisRun, AnalysisStatus, Mod
 from app.models.contract import Contract
 from app.repositories.analysis import AiSettingsRepository
 from app.repositories.contracts import ContractRepository
-from app.services.ai.provider import AIProvider, AIProviderError
+from app.services.ai.pricing import estimate_cost_usd
+from app.services.ai.provider import AIProvider, AIProviderError, ProviderConfig
 from app.services.ai.resolver import build_provider, matches_consent, resolve_provider_config
 from app.services.contract_analysis.grounding import ground_output
 from app.services.contract_analysis.modules import MODULES_BY_NAME, AnalysisModule
@@ -56,6 +57,9 @@ class ModuleOutcome:
     error: str | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    cost_usd: float | None = None
     duration_ms: int = 0
 
 
@@ -89,6 +93,7 @@ class AnalysisEngine:
         user_prompt = contract_prompt(contract.title, pages, has_native_pages=contract.has_native_pages)
         page_texts = {page.page_number: page.text for page in pages}
         modules = [MODULES_BY_NAME[name] for name in run.modules if name in MODULES_BY_NAME]
+        priced = self._official_api(config)
 
         def run_module(module: AnalysisModule) -> ModuleOutcome:
             outcome = ModuleOutcome(module=module)
@@ -104,6 +109,14 @@ class AnalysisEngine:
                 )
                 outcome.input_tokens = generation.input_tokens
                 outcome.output_tokens = generation.output_tokens
+                outcome.cached_input_tokens = generation.cached_input_tokens
+                outcome.reasoning_tokens = generation.reasoning_tokens
+                if priced:
+                    outcome.cost_usd = estimate_cost_usd(
+                        run.model, input_tokens=generation.input_tokens,
+                        cached_input_tokens=generation.cached_input_tokens,
+                        output_tokens=generation.output_tokens, overrides=self.settings.ai_model_prices,
+                    )
             except AIProviderError as exc:
                 outcome.error = str(exc)
             except Exception as exc:
@@ -123,6 +136,9 @@ class AnalysisEngine:
                     "duration_ms": outcome.duration_ms,
                     "input_tokens": outcome.input_tokens,
                     "output_tokens": outcome.output_tokens,
+                    "cached_input_tokens": outcome.cached_input_tokens,
+                    "reasoning_tokens": outcome.reasoning_tokens,
+                    "cost_usd": outcome.cost_usd,
                 },
             )
             return outcome
@@ -142,6 +158,9 @@ class AnalysisEngine:
                     error=outcome.error,
                     input_tokens=outcome.input_tokens,
                     output_tokens=outcome.output_tokens,
+                    cached_input_tokens=outcome.cached_input_tokens,
+                    reasoning_tokens=outcome.reasoning_tokens,
+                    cost_usd=outcome.cost_usd,
                     duration_ms=outcome.duration_ms,
                 )
             )
@@ -154,6 +173,12 @@ class AnalysisEngine:
             self._finish(run, AnalysisStatus.FAILED, error=failed[0].error)
         else:
             self._finish(run, AnalysisStatus.PARTIAL, error="Some parts of the analysis failed.")
+
+    def _official_api(self, config: ProviderConfig) -> bool:
+        """Prices are list prices of the OpenAI API (as for chat); other endpoints have no estimate."""
+        if config.fake:
+            return False
+        return config.mode == "openai" or (config.mode == "system" and not self.settings.openai_base_url)
 
     def _finish(self, run: AnalysisRun, status: AnalysisStatus, *, error: str | None = None) -> None:
         run.status = status
